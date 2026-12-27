@@ -1,0 +1,19 @@
+{
+  "name": "komiks-android",
+  "version": "0.1.0",
+  "private": true,
+  "description": "InkFrame zabalený do aplikace pro Android pomocí Capacitoru",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "priprav": "mkdir -p www && cp ../komiks_editor.html www/index.html && cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1"
+  }
+}

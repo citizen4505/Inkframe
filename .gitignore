@@ -1,0 +1,20 @@
+# .gitignore = seznam souborů, které Git nemá sledovat ani nahrávat.
+# Lomítko na konci znamená složku, hvězdička libovolný text.
+# Android má navíc vlastní seznam v komiks-android/android/.gitignore.
+
+# Balíčky stažené příkazem "npm ci" (kdykoli se dají stáhnout znovu)
+node_modules/
+
+# Kopie editoru, kterou vyrábí "npm run priprav".
+# Originál je komiks_editor.html, takže se verze nemohou rozejít.
+komiks-android/www/
+
+# Podpisové klíče a hesla k nim: do repozitáře nikdy nepatří
+*.jks
+*.keystore
+*.p12
+keystore.properties
+key.properties
+
+# Cesta k Android SDK, na každém počítači jiná
+local.properties
