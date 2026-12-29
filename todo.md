@@ -49,11 +49,6 @@ Soubor: `komiks_editor.html`
   - Stav: naprogramováno (v aplikaci přes Kotlin, v prohlížeči Web Share API) a vyzkoušeno na telefonu.
   - Hotovo, když: tlačítko Sdílet předá hotový obrázek jiné aplikaci, třeba Instagramu.
 
-- [ ] **8. Chytré funkce**
-  - Automatický výřez fotky podle obličeje.
-  - Později: návrh popisků z fotek pomocí AI (nejspíš bude potřebovat internet a placenou službu).
-  - Hotovo, když: po vložení fotky zůstane obličej v panelu vidět. Popisky pomocí AI rozhodnout zvlášť.
-
 - [ ] **9. Rychlejší filtry přes WebGL**
   - Problém: filtry počítá procesor pixel po pixelu v JavaScriptu.
   - Návrh: přepsat je do shaderů, které počítá grafická karta. Současný výpočet nechat jako zálohu.
