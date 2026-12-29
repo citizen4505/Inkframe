@@ -35,13 +35,13 @@ Soubor: `komiks_editor.html`
   - Export celého sešitu do PDF.
   - Hotovo, když: jde vytvořit, znovu otevřít a vyexportovat komiks s více stránkami.
 
-- [ ] **6. Bohatší komiksová řeč**
+- [x] **6. Bohatší komiksová řeč**
   - Více bublin v jednom panelu.
   - Druhy bublin: běžná, myšlenková, křičící.
   - Ocásek, který jde namířit na postavu.
   - Zvuky jako „PRÁSK!“.
   - Vlastní text sprejového nápisu místo pevného „GLITCH“.
-  - Stav: více bublin v panelu, druhy bublin a ocásek jsou hotové a vyzkoušené na telefonu. Zvuky a vlastní nápis ještě chybí.
+  - Stav: všechno je hotové a vyzkoušené na telefonu.
   - Hotovo, když: v panelu může být několik různých bublin a každá jde upravit zvlášť.
 
 - [x] **7. Sdílení jedním kliknutím**
