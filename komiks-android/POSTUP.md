@@ -79,6 +79,7 @@ Když Android Studio nabídne povýšení AGP nebo Gradle, odmítni ho. Verze js
 | `unauthorized` u telefonu | Potvrdit dotaz na displeji telefonu |
 | Chybí `:capacitor-android` | Nejdřív `npm ci`, pak File → Sync Project with Gradle Files |
 | V telefonu je stará verze editoru | `npm run priprav` a znovu Run |
+| `resource … not found`, i když soubor existuje | Build → Clean Project a znovu Run |
 | Chyba uvnitř editoru | V Chromu na počítači otevřít `chrome://inspect`, vybrat aplikaci, Console |
 
 ## 5. Z čeho se projekt skládá
@@ -91,6 +92,7 @@ Když Android Studio nabídne povýšení AGP nebo Gradle, odmítni ho. Verze js
 | `app/build.gradle` | Jak aplikaci přeložit, její ID a číslo verze |
 | `variables.gradle` | Verze Androidu a knihoven |
 | `app/src/main/res/` | Ikony, texty, barvy |
+| `app/src/main/res/drawable/ic_launcher_*.xml` | Ikona aplikace: popředí a pozadí zvlášť, telefon je složí a ořízne |
 
 Ve `variables.gradle` je `minSdkVersion = 26` nejstarší podporovaný Android (8.0) a `targetSdkVersion = 37`
 verze, pro kterou je aplikace dělaná. Google Play dnes u nových aplikací vyžaduje aspoň 36.

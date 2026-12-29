@@ -78,9 +78,9 @@ Postup: Capacitor (zabalí současný editor do aplikace) a části pro Android 
   - Stav: `ObrazekPlugin.kt` je hotový a vyzkoušený na telefonu, zbývá projít kód. Do galerie se ukládá od Androidu 10, na starších je jen Sdílet.
   - Hotovo, když: obojí funguje na telefonu a rozumím kódu, který to dělá.
 
-- [ ] **C. Dotažení aplikace**
+- [x] **C. Dotažení aplikace**
   - Úkoly 1 až 4.
-  - Ikona aplikace a chování tlačítka Zpět.
+  - Ikona aplikace a chování tlačítka Zpět. Vyzkoušeno na telefonu.
   - Hotovo, když: na telefonu jde bez potíží vytvořit celý komiks.
 
 - [ ] **D. Vydání**

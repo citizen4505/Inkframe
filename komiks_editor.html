@@ -867,6 +867,15 @@ $('lupa').addEventListener('click', () => {
   if (!rezim) nastavRuku(false);                 // u celé stránky není co posouvat
   nastavPohled();
 });
+// Tlačítko Zpět na telefonu (volá ho MainActivity.kt). Zavře vždy jednu věc, od té nejsvrchnější.
+// Vrací true, když bylo co zavřít; false = aplikace se může opustit.
+function zpet() {
+  if (upravuji) { zavriEditor(); return true; }
+  if (!rezim && !ruka) return false;
+  rezim = ''; nastavRuku(false);
+  nastavPohled();
+  return true;
+}
 window.addEventListener('resize', nastavPohled);   // otočení telefonu, vysunutí klávesnice
 
 // ===== Úprava textu přímo v náhledu =====
