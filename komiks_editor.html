@@ -203,8 +203,14 @@
         <input id="tsC" type="range" min="50" max="200" step="5" value="100"></div>
     </div>
 
-    <h3 class="sub">Bublina</h3>
-    <input id="bu" aria-label="Text bubliny" placeholder="prázdné = bez bubliny">
+    <h3 class="sub">Bublina <span id="bn">1</span> z <span id="bz">1</span></h3>
+    <div class="nav">
+      <button id="bPrev" class="sm" aria-label="Předchozí bublina">◀</button>
+      <button id="bNext" class="sm" aria-label="Další bublina">▶</button>
+      <button id="bPlus" class="sm">Přidat</button>
+      <button id="bMinus" class="sm">Smazat</button>
+    </div>
+    <input id="bu" style="margin-top:8px" aria-label="Text bubliny" placeholder="prázdné = bez bubliny">
     <div class="row">
       <div><label for="fB">Písmo</label><select id="fB" class="fsel"></select></div>
       <div><label for="tsB">Velikost: <span id="tsBv"></span> %</label>
@@ -259,6 +265,7 @@
     <button id="plus" class="sm" aria-label="Přiblížit stránku">+</button>
     <button id="ruka" class="sm" aria-pressed="false" aria-label="Posouvat stránku místo fotky" title="Posouvat stránku místo fotky">✋</button>
     <button id="lupa" class="sm">Přiblížit panel</button>
+    <button id="novaB" class="sm" aria-label="Přidat bublinu" title="Přidat bublinu">+ 💬</button>
     <button id="sdilet">Sdílet</button>
     <button id="dl">Stáhnout PNG</button>
   </div>
@@ -443,7 +450,7 @@ const loadFont = name => document.fonts
 // Set = množina bez opakování (jako set v Pythonu); add() vloží prvek, prázdný název se přeskočí.
 function nactiPisma() {
   const jmena = new Set([$('fnt').value]);
-  panels.forEach(p => [p.fT, p.fC, p.fB].forEach(n => n && jmena.add(n)));
+  panels.forEach(p => [p.fT, p.fC, ...p.bubliny.map(b => b.f)].forEach(n => n && jmena.add(n)));
   if ($('sty').value === 'wd') { jmena.add('Permanent Marker'); jmena.add('Space Mono'); }   // nálepky
   return Promise.all([...jmena].map(loadFont));   // [...množina] = převod na pole, map zavolá loadFont pro každé
 }
@@ -505,12 +512,18 @@ const hash = (x, y) => {
 // blob = původní soubor fotky (Blob = balík bajtů, k uložení), fotka = jeho klíč v databázi
 // fz/fx/fy = výřez: přiblížení v % (100 = fotka panel právě zakryje) a posun 0..100 % (50 = střed)
 const panels = [];
-// ti/ca/bu = texty; tsT/tsC/tsB = velikosti v %; fT/fC/fB = písmo ('' = výchozí podle stylu)
+// ti/ca = titulek a popisek; tsT/tsC = velikosti v %; fT/fC = písmo ('' = výchozí podle stylu)
+// bubliny = seznam bublin, poslední leží navrchu; vyb = index vybrané bubliny, tu ukazuje formulář
+// Jedna bublina: t = text, ts = velikost v %, f = písmo, bx/by = poloha středu v podílech panelu.
+// { ...vychozi, ...zmeny } = nový objekt: napřed výchozí hodnoty, pak přes ně ty zadané
+const bublina = zmeny => ({ t: '', ts: 100, f: '', bx: .35, by: .3, ...zmeny });
+// Panel má v seznamu vždy aspoň jednu bublinu; prázdná se nekreslí
 const P = i => panels[i] || (panels[i] = {
-  img: null, styled: null, blob: null, fotka: '', bx: .35, by: .3, fz: 100, fx: 50, fy: 50,
-  ti: '', ca: '', bu: '', tsT: 100, tsC: 100, tsB: 100, fT: '', fC: '', fB: ''
+  img: null, styled: null, blob: null, fotka: '', fz: 100, fx: 50, fy: 50,
+  ti: '', ca: '', tsT: 100, tsC: 100, fT: '', fC: '', bubliny: [bublina()], vyb: 0
 });
-const TXT = ['ti', 'ca', 'bu', 'tsT', 'tsC', 'tsB', 'fT', 'fC', 'fB'];   // id prvku formuláře = název vlastnosti panelu
+const TXT = ['ti', 'ca', 'tsT', 'tsC', 'fT', 'fC'];   // id prvku formuláře = název vlastnosti panelu
+const BUB = { bu: 't', tsB: 'ts', fB: 'f' };       // id prvku formuláře → vlastnost vybrané bubliny
 const VYREZ = ['fz', 'fx', 'fy'];                // totéž pro výřez fotky
 // Nabídky písma u jednotlivých textů: "Výchozí" + stejné volby jako hlavní nabídka písma
 document.querySelectorAll('.fsel').forEach(el => el.innerHTML = '<option value="">Výchozí</option>' + $('fnt').innerHTML);
@@ -550,7 +563,12 @@ const inval = () => panels.forEach(p => p && (p.styled = null));   // změna sty
 // Přenese hodnoty vybraného panelu do formuláře
 function loadUI() {
   $('pn').textContent = act + 1;
-  TXT.forEach(id => $(id).value = P(act)[id]);   // každé pole formuláře dostane hodnotu z panelu (výřez doplní updVyrez)
+  const p = P(act), b = p.bubliny[p.vyb], n = p.bubliny.length;
+  for (const id in BUB) $(id).value = b[BUB[id]];   // for…in prochází klíče objektu: bu, tsB, fB
+  $('bn').textContent = p.vyb + 1; $('bz').textContent = n;
+  $('bPrev').disabled = $('bNext').disabled = n < 2;
+  $('bMinus').disabled = n < 2 && !b.t;
+  TXT.forEach(id => $(id).value = p[id]);   // každé pole formuláře dostane hodnotu z panelu (výřez doplní updVyrez)
   showVals();                                    // aktualizovat čísla u posuvníků
 }
 // Volá se po každém vykreslení. Posuvníky výřezu nastaví podle panelu a vypne ty, které by nic neudělaly: bez fotky všechny, jinak směr bez přesahu
@@ -632,12 +650,52 @@ $('lay').addEventListener('input', () => { act = Math.min(act, rects().length - 
 $('sty').addEventListener('input', () => { applyStyle(); nactiPisma().then(() => { inval(); render(); }); });
 $('fnt').addEventListener('input', () => { FONT = FONTS[$('fnt').value]; nactiPisma().then(() => render()); });
 // Texty vybraného panelu: změna v poli se uloží jen do tohoto panelu
-TXT.forEach(id => $(id).addEventListener('input', () => {
-  const el = $(id);
-  P(act)[id] = el.type === 'range' ? +el.value : el.value;   // posuvník → číslo, jinak text
-  if (el.tagName === 'SELECT' && el.value) nactiPisma().then(naplanujRender);   // nové písmo nejdřív načíst
-  else naplanujRender();
+function pripojPole(id, uloz) {
+  $(id).addEventListener('input', () => {
+    const el = $(id);
+    uloz(el.type === 'range' ? +el.value : el.value);   // posuvník → číslo, jinak text
+    if (el.tagName === 'SELECT' && el.value) nactiPisma().then(naplanujRender);   // nové písmo nejdřív načíst
+    else naplanujRender();
+  });
+}
+TXT.forEach(id => pripojPole(id, v => P(act)[id] = v));
+// Totéž pro bublinu: změna patří jen té vybrané
+Object.keys(BUB).forEach(id => pripojPole(id, v => {
+  const p = P(act);
+  p.bubliny[p.vyb][BUB[id]] = v;
+  $('bMinus').disabled = p.bubliny.length < 2 && !p.bubliny[p.vyb].t;
 }));
+
+// ----- Bubliny vybraného panelu -----
+// Kam dát novou bublinu, aby nepřekryla předchozí; místa se střídají dokola
+const MISTA = [[.35, .3], [.65, .6], [.65, .25], [.35, .65]];
+function pridejBublinu() {
+  const p = P(act), volna = p.bubliny.findIndex(b => !b.t.trim());
+  if (volna >= 0) p.vyb = volna;                 // prázdná už čeká → použít ji, nehromadit další
+  else {
+    const { ts, f } = p.bubliny[p.vyb], [bx, by] = MISTA[p.bubliny.length % MISTA.length];
+    p.bubliny.push(bublina({ ts, f, bx, by }));  // písmo a velikost převezme od vybrané
+    p.vyb = p.bubliny.length - 1;
+  }
+  loadUI(); render();
+}
+function smazBublinu() {
+  const p = P(act);
+  p.bubliny.splice(p.vyb, 1);                    // splice(od, kolik) vyřízne prvky přímo ze seznamu
+  if (!p.bubliny.length) p.bubliny.push(bublina());
+  p.vyb = Math.min(p.vyb, p.bubliny.length - 1);
+  loadUI(); render();
+}
+function posunBublinu(o) {
+  const p = P(act), n = p.bubliny.length;
+  p.vyb = (p.vyb + o + n) % n;
+  loadUI(); render();
+}
+$('bPrev').addEventListener('click', () => posunBublinu(-1));
+$('bNext').addEventListener('click', () => posunBublinu(1));
+$('bPlus').addEventListener('click', () => { pridejBublinu(); $('bu').focus(); });
+$('bMinus').addEventListener('click', smazBublinu);
+$('novaB').addEventListener('click', () => { pridejBublinu(); otevriEditor('bu'); });   // psát rovnou v náhledu
 // Výřez fotky ve vybraném panelu: zahodit zpracovanou fotku a spočítat ji znovu
 VYREZ.forEach(id => $(id).addEventListener('input', () => {
   const p = P(act);
@@ -647,8 +705,11 @@ VYREZ.forEach(id => $(id).addEventListener('input', () => {
 // Zkopíruje písma a velikosti (ne texty) z vybraného panelu do všech panelů rozvržení
 $('all').addEventListener('click', () => {
   const zdroj = P(act);
-  for (let i = 0; i < rects().length; i++)
-    ['tsT', 'tsC', 'tsB', 'fT', 'fC', 'fB'].forEach(k => P(i)[k] = zdroj[k]);
+  const { ts, f } = zdroj.bubliny[zdroj.vyb];    // vzorem je vybraná bublina
+  for (let i = 0; i < rects().length; i++) {
+    ['tsT', 'tsC', 'fT', 'fC'].forEach(k => P(i)[k] = zdroj[k]);
+    P(i).bubliny.forEach(b => Object.assign(b, { ts, f }));
+  }
   render();
 });
 
@@ -677,10 +738,13 @@ function naStranku(e) {
   // ex, ey = původní poloha na obrazovce; při posunu stránky se souřadnice stránky mění pod prstem
   return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height, ex: e.clientX, ey: e.clientY };
 }
-// Který text panelu leží pod bodem: 'bu', 'ti', 'ca', nebo undefined. Bublina je nakreslená navrchu, proto první.
+// Který text panelu leží pod bodem: 'bu0', 'bu1'… (číslo = index bubliny), 'ti', 'ca', nebo undefined.
+// Hledá se odshora: poslední bublina je nakreslená navrchu, titulek a popisek jsou pod nimi.
 // okraj = o kolik se místo zvětší, protože prst je méně přesný než myš
+const jeBublina = klic => !!klic && klic.startsWith('bu');
 function textPod(b, p, okraj) {
-  return ['bu', 'ti', 'ca'].find(id => {
+  const bubliny = p.bubliny.map((b, n) => 'bu' + n).reverse();
+  return [...bubliny, 'ti', 'ca'].find(id => {
     const m = p.mista && p.mista[id];
     return m && b.x >= m.x - okraj && b.x <= m.x + m.w + okraj && b.y >= m.y - okraj && b.y <= m.y + m.h + okraj;
   });
@@ -734,9 +798,13 @@ cv.addEventListener('pointerdown', e => {
   if (prsty.size === 1) {
     const text = vPanelu ? textPod(b, p, okrajPro(e.pointerType)) : undefined;
     gesto = { cx: e.clientX, cy: e.clientY, b, text, tah: false,
-              druh: ruka ? 'stranka' : text === 'bu' ? 'bublina' : vPanelu && p.img ? 'fotka'
+              druh: ruka ? 'stranka' : jeBublina(text) ? 'bublina' : vPanelu && p.img ? 'fotka'
                 : rezim ? 'stranka' : '' };      // '' = nechat rolovat
-    if (gesto.druh === 'bublina') gesto.m = p.mista.bu;
+    if (jeBublina(text)) {
+      p.vyb = +text.slice(2);                    // 'bu3' → 3; dotyk bublinu zároveň vybere
+      loadUI(); naplanujRender();
+    }
+    if (gesto.druh === 'bublina') gesto.m = p.mista[text];
   } else if (gesto) {                            // druhý prst: přiblížení, a už to nebude klepnutí
     gesto.tah = true;
     // rozhoduje, kde začal první prst: na vybrané fotce (nebo bublině nad ní) = fotka, jinak stránka
@@ -756,9 +824,9 @@ cv.addEventListener('pointermove', e => {
   else if (gesto.druh === 'fotka') posunFotku(p, r, gesto.k, gesto.fz * ted.d / gesto.od.d, gesto.od, ted);
   else if (gesto.druh === 'bublina') {
     // vychází se ze středu nakreslené bubliny; bx/by jsou podíly bezpečné oblasti panelu
-    const m = gesto.m, mez = v => Math.max(0, Math.min(1, v));
-    p.bx = mez((m.x + m.w / 2 + ted.x - gesto.od.x - r.sx) / r.sw);
-    p.by = mez((m.y + m.h / 2 + ted.y - gesto.od.y - r.sy) / r.sh);
+    const m = gesto.m, b = p.bubliny[p.vyb], mez = v => Math.max(0, Math.min(1, v));
+    b.bx = mez((m.x + m.w / 2 + ted.x - gesto.od.x - r.sx) / r.sw);
+    b.by = mez((m.y + m.h / 2 + ted.y - gesto.od.y - r.sy) / r.sh);
     naplanujRender();
   }
 });
@@ -778,7 +846,7 @@ function klepnuti(g) {
   const i = rects().findIndex(c => inPoly(g.b.x, g.b.y, c.poly));
   if (i < 0) return;
   if (i !== act) { act = i; loadUI(); render(); }
-  else if (g.text) otevriEditor(g.text);
+  else if (g.text) otevriEditor(jeBublina(g.text) ? 'bu' : g.text);
 }
 
 // Rolování stránky: zakázat ho jen tam, kde tah něco posouvá. Jinde stránka roluje normálně.
@@ -885,7 +953,8 @@ let mistoEditoru = null;                         // poslední známé místo (sm
 function otevriEditor(id) {
   upravuji = id; mistoEditoru = null;
   const el = $('edt');
-  el.value = P(act)[id];
+  const p = P(act);
+  el.value = id === 'bu' ? p.bubliny[p.vyb].t : p[id];
   el.enterKeyHint = id === 'ca' ? 'enter' : 'done';   // popis klávesy Enter na telefonu
   el.hidden = false;
   umistiEditor();
@@ -893,14 +962,20 @@ function otevriEditor(id) {
 }
 function zavriEditor() {
   if (!upravuji) return;
+  const p = P(act), prazdna = upravuji === 'bu' && !p.bubliny[p.vyb].t.trim();
   upravuji = '';                                 // napřed vynulovat: skrytí vyvolá blur a ten zavolá zavriEditor znovu
   $('edt').hidden = true;
+  if (prazdna) smazBublinu();                    // smazaný text = smazaná bublina
 }
 function umistiEditor() {
   if (!upravuji) return;
-  const m = mistoEditoru = (P(act).mista || {})[upravuji] || mistoEditoru;
-  if (!m) return;
-  const el = $('edt'), k = cv.clientWidth / W * pohled.z;   // k = px obrazovky na jeden px stránky
+  const p = P(act), b = p.bubliny[p.vyb], el = $('edt'), k = cv.clientWidth / W * pohled.z;   // k = px obrazovky na jeden px stránky
+  let m = (p.mista || {})[upravuji === 'bu' ? 'bu' + p.vyb : upravuji] || mistoEditoru;
+  if (!m) {                                      // nová bublina ještě není nakreslená → pole dát tam, kde se objeví
+    const r = rects()[act], w = 180 / k, h = 40 / k;
+    m = { x: r.sx + b.bx * r.sw - w / 2, y: r.sy + b.by * r.sh - h / 2, w, h };
+  }
+  mistoEditoru = m;
   const sirka = $('okno').clientWidth, vyska = cv.clientHeight;
   const w = Math.min(sirka, Math.max(180, m.w * k)), h = Math.max(upravuji === 'ca' ? 62 : 40, m.h * k);
   const mez = (v, max) => Math.max(0, Math.min(max, v));   // nenechat pole vyčnívat z okna
@@ -1177,9 +1252,9 @@ function drawPanel(i, r, pal) {
   const p = P(i);
   const s = Math.max(0.55, Math.min(1, r.sw / 1000));  // základní měřítko podle velikosti panelu
   // měřítka jednotlivých textů = základ × posuvník (100 % = 1)
-  const sT = s * p.tsT / 100, sC = s * p.tsC / 100, sB = s * p.tsB / 100;
+  const sT = s * p.tsT / 100, sC = s * p.tsC / 100;
   // písmo každého textu: vlastní, nebo výchozí (FONT) – operátor ?: = "když … tak … jinak …"
-  const fT = p.fT ? FONTS[p.fT] : FONT, fC = p.fC ? FONTS[p.fC] : FONT, fB = p.fB ? FONTS[p.fB] : FONT;
+  const fT = p.fT ? FONTS[p.fT] : FONT, fC = p.fC ? FONTS[p.fC] : FONT;
   ctx.save();
   polyPath(r.poly); ctx.clip();                          // vše se ořízne do tvaru panelu
   if (p.img) {
@@ -1201,9 +1276,13 @@ function drawPanel(i, r, pal) {
 
   ctx.translate(r.sx, r.sy);                             // texty relativně k bezpečné oblasti
   const sw = r.sw, sh = r.sh;
-  const ti = p.ti.trim(), ca = p.ca.trim(), bu = p.bu.trim();
+  const ti = p.ti.trim(), ca = p.ca.trim();
   // Zapamatuje si, kde na stránce text leží, aby šel najít prstem (viz textPod)
   p.mista = {};
+  // Zavolá kresli(text, měřítko, písmo, bublina) pro každou neprázdnou bublinu; tvar určuje styl
+  const kazdaBublina = kresli => p.bubliny.forEach((b, n) => {
+    if (b.t.trim()) kresli(b.t.trim(), s * b.ts / 100, b.f ? FONTS[b.f] : FONT, b, 'bu' + n);
+  });
   const misto = (id, x, y, w, h) => p.mista[id] = { x: r.sx + x, y: r.sy + y, w, h };
 
   if (pal.mp) {
@@ -1227,18 +1306,18 @@ function drawPanel(i, r, pal) {
       ctx.fillStyle = '#f1e8d0';
       lines.forEach((l, k) => ctx.fillText(l, pad + 8 * sC, top + 0.8 * pad + 31 * sC + k * lh));
     }
-    if (bu) {
+    kazdaBublina((bu, sB, fB, b, klic) => {
       ctx.font = `${Math.round(40 * sB)}px ${fB}`;
       const bw = Math.min(520 * sB, sw * 0.9), lines = wrap(bu, bw - 36 * sB), lh = 48 * sB, bh = lines.length * lh + 30 * sB;
-      const cx = Math.max(bw / 2, Math.min(sw - bw / 2, p.bx * sw)), cy = Math.max(bh / 2, Math.min(sh - bh / 2, p.by * sh));
+      const cx = Math.max(bw / 2, Math.min(sw - bw / 2, b.bx * sw)), cy = Math.max(bh / 2, Math.min(sh - bh / 2, b.by * sh));
       const x = cx - bw / 2, y = cy - bh / 2;
-      misto('bu', x, y, bw, bh);
+      misto(klic, x, y, bw, bh);
       ctx.fillStyle = 'rgba(8,10,14,.84)'; ctx.strokeStyle = pal.ac2; ctx.lineWidth = 2 * sB;
       ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 10 * sB); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
       lines.forEach((l, k) => ctx.fillText(l, cx, y + 15 * sB + 31 * sB + k * lh));
       ctx.textAlign = 'left';
-    }
+    });
   } else if (pal.wd) {
     // ---- Hacker glitch: texty jako z terminálu a telefonních notifikací
     // pomocná funkce: text 3× přes sebe (akcent 1 vpravo, akcent 2 vlevo, bílá navrch) = barevný glitch
@@ -1278,14 +1357,14 @@ function drawPanel(i, r, pal) {
       ctx.fillStyle = pal.ac2;
       ctx.fillRect(pad + ctx.measureText(last + ' ').width, top + pad + 8 * sC + (lines.length - 1) * lh, 18 * sC, 32 * sC);
     }
-    if (bu) {
+    kazdaBublina((bu, sB, fB, b, klic) => {
       ctx.font = `bold ${Math.round(38 * sB)}px ${fB}`;
       const bw = Math.min(520 * sB, sw * 0.9), lines = wrap(bu, bw - 40 * sB), lh = 48 * sB;
       const head = 12 * sB, bh = lines.length * lh + 34 * sB + head;
-      const cx = Math.max(bw / 2, Math.min(sw - bw / 2, p.bx * sw));
-      const cy = Math.max(bh / 2, Math.min(sh - bh / 2 - 40 * sB, p.by * sh));
+      const cx = Math.max(bw / 2, Math.min(sw - bw / 2, b.bx * sw));
+      const cy = Math.max(bh / 2, Math.min(sh - bh / 2 - 40 * sB, b.by * sh));
       const x = cx - bw / 2, y = cy - bh / 2;
-      misto('bu', x, y, bw, bh);
+      misto(klic, x, y, bw, bh);
       // stín posunutý do strany v druhém akcentu
       ctx.fillStyle = pal.ac3; ctx.fillRect(x + 8 * sB, y + 8 * sB, bw, bh);
       ctx.fillStyle = '#05050a'; ctx.fillRect(x, y, bw, bh);                // tělo zprávy
@@ -1299,7 +1378,7 @@ function drawPanel(i, r, pal) {
       ctx.textAlign = 'center';
       lines.forEach((l, k) => gText(l, cx, y + head + 14 * sB + 34 * sB + k * lh, 2 * sB));
       ctx.textAlign = 'left';
-    }
+    });
   } else {
     // ---- Cyberpunk komiks: žlutý šikmý titulek, žlutý popisek, bílá bublina s ocáskem
     if (ti) {
@@ -1324,12 +1403,12 @@ function drawPanel(i, r, pal) {
       ctx.fillStyle = '#000';
       lines.forEach((l, k) => ctx.fillText(l, pad * 2, top + 52 * sC + k * lh));
     }
-    if (bu) {
+    kazdaBublina((bu, sB, fB, b, klic) => {
       ctx.font = `${Math.round(50 * sB)}px ${fB}`;
       const bw = Math.min(480 * sB, sw * 0.9), lines = wrap(bu, bw - 50 * sB), lh = 58 * sB, bh = lines.length * lh + 40 * sB;
-      const cx = Math.max(bw / 2, Math.min(sw - bw / 2, p.bx * sw)), cy = Math.max(bh / 2, Math.min(sh - bh / 2 - 60 * sB, p.by * sh));
+      const cx = Math.max(bw / 2, Math.min(sw - bw / 2, b.bx * sw)), cy = Math.max(bh / 2, Math.min(sh - bh / 2 - 60 * sB, b.by * sh));
       const x = cx - bw / 2, y = cy - bh / 2;
-      misto('bu', x, y, bw, bh);
+      misto(klic, x, y, bw, bh);
       ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 7 * sB; ctx.lineJoin = 'round';
       ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 30 * sB); ctx.fill(); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(x + 50 * sB, y + bh - 2); ctx.lineTo(x + 25 * sB, y + bh + 58 * sB); ctx.lineTo(x + 110 * sB, y + bh - 2);
@@ -1338,7 +1417,7 @@ function drawPanel(i, r, pal) {
       ctx.fillStyle = '#000'; ctx.textAlign = 'center';
       lines.forEach((l, k) => ctx.fillText(l, cx, y + 50 * sB + k * lh));
       ctx.textAlign = 'left';
-    }
+    });
   }
   ctx.restore();
 }
@@ -1414,6 +1493,13 @@ function render(hl = true) {
     ctx.save(); ctx.setLineDash([22, 12]); ctx.lineWidth = 6; ctx.strokeStyle = '#4c8dff';   // zvýraznění výběru v barvě akcentu
     polyPath(rs[act].poly); ctx.stroke(); ctx.restore();
   }
+  if (hl) {                                      // víc bublin v panelu → ukázat, která je vybraná
+    const p = P(act), m = p.mista['bu' + p.vyb];
+    if (m && p.bubliny.length > 1) {
+      ctx.save(); ctx.setLineDash([14, 8]); ctx.lineWidth = 4; ctx.strokeStyle = '#4c8dff';
+      ctx.strokeRect(m.x - 10, m.y - 10, m.w + 20, m.h + 20); ctx.restore();
+    }
+  }
   nastavPohled();                                // mohl se změnit vybraný panel, rozvržení nebo místo textu
   if (hl) { updVyrez(rs[act]); ulozPozdeji(); }  // každá změna končí překreslením → tady ji i uložit
 }
@@ -1423,7 +1509,7 @@ function render(hl = true) {
 //   stav  – pod klíčem 'aktualni' jeden objekt s nastavením a texty (malý, ukládá se často)
 //   fotky – klíč fotky → Blob s původním souborem (velký, zapíše se jen jednou)
 const FORM = ['fmt', 'lay', 'gut', 'mg', 'gp', 'sk', 'fw', 'sty', 'orig', 'stk', 'pal', 'lv', 'ed', 'ht', 'fnt'];
-const PANEL = [...TXT, ...VYREZ, 'bx', 'by', 'fotka'];   // vlastnosti panelu, které se ukládají
+const PANEL = [...TXT, ...VYREZ, 'bubliny', 'vyb', 'fotka'];   // vlastnosti panelu, které se ukládají
 let db = null;                                  // otevřená databáze; null = neukládá se
 let casovac = 0;                                // číslo naplánovaného uložení; 0 = nic nečeká
 
@@ -1455,7 +1541,7 @@ function popisStavu() {
   // z každého panelu jen vyjmenované vlastnosti; Object.fromEntries složí objekt z dvojic [klíč, hodnota]
   // Array.from projde i vynechaná místa pole (panel, který ještě nevznikl), map by je přeskočil
   const panely = Array.from(panels, p => p ? Object.fromEntries(PANEL.map(k => [k, p[k]])) : null);
-  return { verze: 1, form, act, panely };        // verze = pro případ, že se tvar dat někdy změní
+  return { verze: 2, form, act, panely };        // verze 1 měla v panelu jen jednu bublinu, viz prevedPanel
 }
 // Zapíše stav a fotky v jedné transakci: buď se povede všechno, nebo se nezmění nic
 async function uloz() {
@@ -1491,6 +1577,13 @@ function ulozHned() {
 document.addEventListener('visibilitychange', () => { if (document.hidden) ulozHned(); });
 window.addEventListener('pagehide', ulozHned);
 
+// Panel uložený starší verzí (jedna bublina rozepsaná přímo v panelu) převede na dnešní tvar
+function prevedPanel(u) {
+  if (u.bubliny) return u;
+  // rozebere objekt: vyjmenované vlastnosti do proměnných (tsB přejmenuje na ts), všechno ostatní do zbytek
+  const { bu: t, tsB: ts, fB: f, bx, by, ...zbytek } = u;
+  return { ...zbytek, bubliny: [bublina({ t, ts, f, bx, by })], vyb: 0 };
+}
 // Načte uloženou práci. Vrací text chyby, nebo '' když je vše v pořádku.
 async function obnov(d) {
   const t = d.transaction(['stav', 'fotky']);
@@ -1515,7 +1608,7 @@ async function obnov(d) {
   let spatne = 0;                                // kolik fotek se nepovedlo přečíst
   for (let i = 0; i < stav.panely.length; i++) {
     if (!stav.panely[i]) continue;               // panel, který ještě nevznikl
-    const p = Object.assign(P(i), stav.panely[i]);
+    const p = Object.assign(P(i), prevedPanel(stav.panely[i]));
     if (!p.fotka) continue;                      // panel bez fotky
     p.blob = bloby[klice.indexOf(p.fotka)] || null;   // indexOf vrátí -1, když klíč chybí → undefined → null
     try { p.img = await dekoduj(p.blob); } catch { spatne++; }   // soubor v databázi zůstane

@@ -41,6 +41,7 @@ Soubor: `komiks_editor.html`
   - Ocásek, který jde namířit na postavu.
   - Zvuky jako „PRÁSK!“.
   - Vlastní text sprejového nápisu místo pevného „GLITCH“.
+  - Stav: více bublin v panelu je naprogramováno a vyzkoušeno na telefonu. Druhy bublin, ocásek, zvuky a vlastní nápis ještě chybí.
   - Hotovo, když: v panelu může být několik různých bublin a každá jde upravit zvlášť.
 
 - [x] **7. Sdílení jedním kliknutím**
