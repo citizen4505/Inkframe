@@ -121,8 +121,6 @@ public class MainActivity extends BridgeActivity {
 
 ## 6. Co ještě není hotové
 
-- **Aplikaci zatím nikdo nepřeložil ani nespustil na telefonu.** Projekt vygeneroval oficiální nástroj Capacitoru,
-  ale překlad potřebuje Android SDK, které při přípravě nebylo dostupné. První překlad proběhne u tebe.
 - **Stáhnout PNG v aplikaci nejspíš nebude fungovat.** WebView neumí samo stahovat z `blob:` adres.
   Ukládání do galerie a sdílení je krok B, první vlastní Kotlin.
 - **ID aplikace je `cz.kirill.inkframe`.** Po zveřejnění na Google Play ho už nejde změnit. Pokud sis dřív nainstaloval

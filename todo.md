@@ -20,10 +20,12 @@ Soubor: `komiks_editor.html`
 
 ## Další rozvoj
 
-- [ ] **4. Dotykové ovládání** (navazuje na úkol 3)
+- [x] **4. Dotykové ovládání** (navazuje na úkol 3)
   - Fotku posouvat jedním prstem a přibližovat dvěma.
   - Bublinu přetáhnout prstem.
   - Text upravit klepnutím přímo v panelu.
+  - Vyzkoušeno na telefonu, včetně tlačítka „Přiblížit panel“.
+  - Doplněno: volné přiblížení a posun celé stránky (dva prsty mimo vybranou fotku, tlačítka − a +, ruka ✋). Na telefonu zatím nevyzkoušené.
   - Hotovo, když: na telefonu jde komiks upravit přímo v náhledu.
 
 - [ ] **5. Projekty s více stránkami** (navazuje na úkol 2)
@@ -63,9 +65,9 @@ Postup: Capacitor (zabalí současný editor do aplikace) a části pro Android 
 
 **První verze obsahuje:** úkoly 1 (písma), 2 (ukládání), 3 (posun fotky), 4 (dotykové ovládání) a 7 (sdílení). Ostatní úkoly přijdou v aktualizacích.
 
-- [ ] **A. První spuštění**
+- [x] **A. První spuštění**
   - Nainstalovat na počítač Android Studio.
-  - Zabalit editor pomocí Capacitoru. Připraveno (`android/komiks-android.tar.gz`, návod `android/POSTUP.md`), překlad a běh na telefonu zatím nevyzkoušené.
+  - Zabalit editor pomocí Capacitoru. Projekt je v `komiks-android/`, návod v `komiks-android/POSTUP.md`. Přeloženo a běží na telefonu.
   - Projít si, z čeho se projekt skládá.
   - Hotovo, když: editor běží jako aplikace na vlastním telefonu.
 

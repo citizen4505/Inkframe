@@ -87,7 +87,20 @@
 
   /* Náhled: zmenší se tak, aby se vešel na šířku i na výšku okna, poměr stran zůstane */
   canvas{display:block;max-width:100%;max-height:calc(100vh - 150px);width:auto;height:auto;
-         box-shadow:0 4px 24px rgba(0,0,0,.55);cursor:crosshair}
+         box-shadow:0 4px 24px rgba(0,0,0,.55);cursor:pointer}
+  /* Okno, kterým se na stránku díváme. Při přiblížení panelu ořízne, co z něj přečnívá */
+  #okno{position:relative;width:100%}
+  /* touch-action: prohlížeč smí prstem jen rolovat; dva prsty si zpracuje editor sám */
+  #okno canvas{margin:0 auto;transform-origin:0 0;touch-action:pan-x pan-y}
+  #okno.lupa{overflow:hidden;border-radius:6px}
+  .akce{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+  .akce button{padding-left:12px;padding-right:12px}
+  .akce button:disabled{opacity:.35;cursor:default}
+  .akce button[aria-pressed=true]{background:var(--acc);color:#fff}   /* zapnutý přepínač */
+  /* Pole pro úpravu textu přímo v náhledu; polohu počítá umistiEditor(). Písmo aspoň 16 px, jinak iPhone stránku přiblíží */
+  #edt{position:absolute;z-index:6;resize:none;font-size:16px;border:2px solid var(--acc);
+       box-shadow:0 4px 18px rgba(0,0,0,.6)}
+  #edt[hidden]{display:none}
   small{color:var(--muted);display:block;text-align:center;font-size:12px}
 
   /* Android kreslí aplikaci i pod stavový řádek a výřez kamery. env(safe-area-inset-…) = kolik px
@@ -165,7 +178,7 @@
     <input id="f" type="file" accept="image/*" multiple>
     <!-- Výřez fotky: posun jde jen ve směru, kde fotka přesahuje panel (jinak je posuvník vypnutý) -->
     <label for="fz">Přiblížení fotky: <span id="fzv"></span> %</label>
-    <input id="fz" type="range" min="100" max="400" step="5" value="100">
+    <input id="fz" type="range" min="100" max="400" step="1" value="100">
     <div class="row">
       <div><label for="fx">Vodorovně: <span id="fxv"></span> %</label>
         <input id="fx" type="range" min="0" max="100" value="50"></div>
@@ -237,9 +250,18 @@
 </div>
 
 <div id="wrap">
-  <canvas id="cv" width="1080" height="1350"></canvas>
-  <button id="dl">Stáhnout PNG</button>
-  <small id="hint">Klik na panel = výběr. Klik do už vybraného panelu = přesun bubliny.</small>
+  <div id="okno">
+    <canvas id="cv" width="1080" height="1350"></canvas>
+    <textarea id="edt" hidden aria-label="Úprava textu v panelu"></textarea>
+  </div>
+  <div class="akce">
+    <button id="minus" class="sm" aria-label="Oddálit stránku">−</button>
+    <button id="plus" class="sm" aria-label="Přiblížit stránku">+</button>
+    <button id="ruka" class="sm" aria-pressed="false" aria-label="Posouvat stránku místo fotky" title="Posouvat stránku místo fotky">✋</button>
+    <button id="lupa" class="sm">Přiblížit panel</button>
+    <button id="dl">Stáhnout PNG</button>
+  </div>
+  <small id="hint">Klik na panel = výběr. Ve vybraném panelu: tažení posouvá fotku nebo bublinu, kolečko přibližuje, klik na text ho upraví. Ctrl + kolečko přibližuje celou stránku.</small>
   <small id="info"></small>
 </div>
 </div>
@@ -527,12 +549,13 @@ const inval = () => panels.forEach(p => p && (p.styled = null));   // změna sty
 // Přenese hodnoty vybraného panelu do formuláře
 function loadUI() {
   $('pn').textContent = act + 1;
-  [...TXT, ...VYREZ].forEach(id => $(id).value = P(act)[id]);   // každé pole formuláře dostane hodnotu z panelu
+  TXT.forEach(id => $(id).value = P(act)[id]);   // každé pole formuláře dostane hodnotu z panelu (výřez doplní updVyrez)
   showVals();                                    // aktualizovat čísla u posuvníků
 }
-// Vypne posuvníky výřezu, které by nic neudělaly: bez fotky všechny, jinak směr bez přesahu
+// Volá se po každém vykreslení. Posuvníky výřezu nastaví podle panelu a vypne ty, které by nic neudělaly: bez fotky všechny, jinak směr bez přesahu
 function updVyrez(r) {
   const p = P(act), v = p.img && vyrez(p.img, r.w, r.h, p);   // a && b: když a je null, b se nevyhodnotí
+  VYREZ.forEach(id => $(id).value = p[id]); showVals();
   $('fz').disabled = !v;                         // ! = negace; null → true
   $('fx').disabled = !v || v.dw - r.w < 1;       // přesah pod 1 px není vidět
   $('fy').disabled = !v || v.dh - r.h < 1;
@@ -636,19 +659,260 @@ function updOrig() {
 $('orig').addEventListener('input', () => { updOrig(); inval(); naplanujRender(); });
 $('stk').addEventListener('change', () => render());
 
-// Klik do náhledu: jiný panel = výběr, vybraný panel = přesun bubliny
-cv.addEventListener('click', e => {
-  const r = cv.getBoundingClientRect();
-  // clientLeft/clientTop = šířka rámečku plátna, clientWidth/Height = vnitřní rozměr bez rámečku
-  const x = (e.clientX - r.left - cv.clientLeft) * W / cv.clientWidth;
-  const y = (e.clientY - r.top - cv.clientTop) * H / cv.clientHeight;
-  const rs = rects();
-  const i = rs.findIndex(c => inPoly(x, y, c.poly));
-  if (i < 0) return;
-  if (i !== act) { act = i; loadUI(); }
-  else { const c = rs[i]; P(i).bx = (x - c.sx) / c.sw; P(i).by = (y - c.sy) / c.sh; }
-  render();
+// ===== Ovládání přímo v náhledu: prst, myš i pero =====
+// Pointer events hlásí všechna zařízení stejně; každý prst má vlastní číslo pointerId.
+//   klepnutí na jiný panel = výběr, klepnutí na text ve vybraném panelu = úprava textu
+//   tažení ve vybraném panelu = posun fotky nebo bubliny, dva prsty nebo kolečko = přiblížení fotky
+//   mimo vybranou fotku (nebo se zapnutou rukou ✋) totéž posouvá a přibližuje celou stránku
+const RYCHLE = 0.35;                             // zmenšení fotky během tažení (podíl strany)
+const PRAH = 8;                                  // o kolik px obrazovky se prst smí pohnout, aby to bylo klepnutí
+let rychly = -1;                                 // index panelu, který se kreslí zmenšeně; -1 = žádný
+const prsty = new Map();                         // pointerId → bod na stránce i na obrazovce (Map = slovník)
+let gesto = null;                                // probíhající gesto, null = nic
+
+// Poloha události na obrazovce → souřadnice stránky komiksu
+function naStranku(e) {
+  const r = cv.getBoundingClientRect();          // skutečná poloha a velikost na obrazovce, i s přiblížením
+  // ex, ey = původní poloha na obrazovce; při posunu stránky se souřadnice stránky mění pod prstem
+  return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height, ex: e.clientX, ey: e.clientY };
+}
+// Který text panelu leží pod bodem: 'bu', 'ti', 'ca', nebo undefined. Bublina je nakreslená navrchu, proto první.
+// okraj = o kolik se místo zvětší, protože prst je méně přesný než myš
+function textPod(b, p, okraj) {
+  return ['bu', 'ti', 'ca'].find(id => {
+    const m = p.mista && p.mista[id];
+    return m && b.x >= m.x - okraj && b.x <= m.x + m.w + okraj && b.y >= m.y - okraj && b.y <= m.y + m.h + okraj;
+  });
+}
+const okrajPro = typ => typ === 'mouse' ? 0 : 10 * W / cv.getBoundingClientRect().width;   // 10 px obrazovky
+
+// Střed prstů a jejich vzdálenost (u jednoho prstu 1, takže se přiblížení nemění)
+function stav2() {
+  const [a, b = a] = [...prsty.values()];        // b = a: když druhý prst chybí, použije se první
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, ex: (a.ex + b.ex) / 2, ey: (a.ey + b.ey) / 2,
+           d: a === b ? 1 : Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+           ed: a === b ? 1 : Math.max(1, Math.hypot(a.ex - b.ex, a.ey - b.ey)) };
+}
+// Nastaví přiblížení a posun tak, aby bod fotky, který byl na začátku pod "od", ležel teď pod "kam".
+// k = výřez na začátku (výsledek vyrez), r = panel
+function posunFotku(p, r, k, fz, od, kam) {
+  p.fz = Math.max(100, Math.min(400, fz));
+  const n = vyrez(p.img, r.w, r.h, p);           // nová velikost fotky; posun se teprve spočítá
+  // poloha rohu fotky → podíl přesahu 0..100 %; bez přesahu není co posouvat
+  const podil = (roh, volno, puvodni) => volno > -1 ? puvodni : Math.max(0, Math.min(100, 100 * roh / volno));
+  p.fx = podil(kam.x - r.x - (od.x - r.x - k.x) / k.dw * n.dw, r.w - n.dw, p.fx);
+  p.fy = podil(kam.y - r.y - (od.y - r.y - k.y) / k.dh * n.dh, r.h - n.dh, p.fy);
+  p.styled = null;
+  rychly = act;
+  naplanujRender();
+}
+// Konec tažení: překreslit fotku v plné kvalitě
+function doostri() {
+  if (rychly < 0) return;
+  rychly = -1;
+  render();                                      // drawPanel pozná jiný rozměr a fotku přepočítá
+}
+// Výchozí bod tažení; volá se znovu při každé změně počtu prstů, aby fotka neposkočila
+function zacniTah() {
+  const p = P(act), r = rects()[act];
+  // stránka se mohla pod prsty posunout → souřadnice na ní spočítat znovu
+  prsty.forEach((b, id) => prsty.set(id, naStranku({ clientX: b.ex, clientY: b.ey })));
+  gesto.z = pohled.z;
+  gesto.od = stav2(); gesto.r = r; gesto.fz = p.fz;
+  if (p.img) gesto.k = vyrez(p.img, r.w, r.h, p);
+}
+
+cv.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;                    // jen levé tlačítko myši (prst má také 0)
+  zavriEditor();
+  document.activeElement.blur();                 // dopsáno i ve formuláři → schovat klávesnici telefonu
+  const b = naStranku(e), p = P(act);
+  const vPanelu = inPoly(b.x, b.y, rects()[act].poly);
+  prsty.set(e.pointerId, b);
+  cv.setPointerCapture(e.pointerId);             // události chodí dál, i když ukazatel z plátna vyjede
+  if (prsty.size === 1) {
+    const text = vPanelu ? textPod(b, p, okrajPro(e.pointerType)) : undefined;
+    gesto = { cx: e.clientX, cy: e.clientY, b, text, tah: false,
+              druh: ruka ? 'stranka' : text === 'bu' ? 'bublina' : vPanelu && p.img ? 'fotka'
+                : rezim ? 'stranka' : '' };      // '' = nechat rolovat
+    if (gesto.druh === 'bublina') gesto.m = p.mista.bu;
+  } else if (gesto) {                            // druhý prst: přiblížení, a už to nebude klepnutí
+    gesto.tah = true;
+    // rozhoduje, kde začal první prst: na vybrané fotce (nebo bublině nad ní) = fotka, jinak stránka
+    gesto.druh = p.img && ['fotka', 'bublina'].includes(gesto.druh) ? 'fotka' : 'stranka';
+  }
+  if (gesto) zacniTah();
 });
+cv.addEventListener('pointermove', e => {
+  if (!gesto || !prsty.has(e.pointerId)) return;   // myš bez stisknutého tlačítka
+  prsty.set(e.pointerId, naStranku(e));
+  if (!gesto.tah) {
+    if (Math.hypot(e.clientX - gesto.cx, e.clientY - gesto.cy) < PRAH) return;
+    gesto.tah = true;
+  }
+  const p = P(act), r = gesto.r, ted = stav2();
+  if (gesto.druh === 'stranka') posunStranku(gesto.z * ted.ed / gesto.od.ed, gesto.od, ted.ex, ted.ey);
+  else if (gesto.druh === 'fotka') posunFotku(p, r, gesto.k, gesto.fz * ted.d / gesto.od.d, gesto.od, ted);
+  else if (gesto.druh === 'bublina') {
+    // vychází se ze středu nakreslené bubliny; bx/by jsou podíly bezpečné oblasti panelu
+    const m = gesto.m, mez = v => Math.max(0, Math.min(1, v));
+    p.bx = mez((m.x + m.w / 2 + ted.x - gesto.od.x - r.sx) / r.sw);
+    p.by = mez((m.y + m.h / 2 + ted.y - gesto.od.y - r.sy) / r.sh);
+    naplanujRender();
+  }
+});
+function konecPrstu(e) {
+  if (!prsty.delete(e.pointerId) || !gesto) return;   // delete vrátí false, když prst v mapě nebyl
+  if (prsty.size) { zacniTah(); return; }        // jeden prst ještě zůstal → pokračovat s ním
+  const g = gesto;
+  gesto = null;
+  doostri();
+  // pointercancel = systém si dotyk převzal (třeba na rolování), to klepnutí není
+  if (e.type === 'pointerup' && !g.tah) klepnuti(g);
+}
+cv.addEventListener('pointerup', konecPrstu);
+cv.addEventListener('pointercancel', konecPrstu);
+
+function klepnuti(g) {
+  const i = rects().findIndex(c => inPoly(g.b.x, g.b.y, c.poly));
+  if (i < 0) return;
+  if (i !== act) { act = i; loadUI(); render(); }
+  else if (g.text) otevriEditor(g.text);
+}
+
+// Rolování stránky: zakázat ho jen tam, kde tah něco posouvá. Jinde stránka roluje normálně.
+// passive: false = prohlížeč počká, jestli se zavolá preventDefault()
+// pointerdown přichází před touchstart, takže gesto.druh už říká, jestli se bude něco posouvat.
+cv.addEventListener('touchstart', e => {
+  if (gesto && gesto.druh && e.cancelable) e.preventDefault();
+}, { passive: false });
+// Po klepnutí prohlížeč ještě napodobí myš, a ta by právě otevřenému poli sebrala kurzor
+cv.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+
+// Kolečko myši přibližuje fotku ve vybraném panelu kolem ukazatele; s klávesou Ctrl nebo rukou stránku.
+// Roztažení dvou prstů na touchpadu hlásí prohlížeč také jako kolečko s Ctrl.
+let kolecko = 0;                                 // časovač: kolečko nemá "konec", pozná se podle pauzy
+cv.addEventListener('wheel', e => {
+  const b = naStranku(e), p = P(act), r = rects()[act];
+  if (gesto || !e.deltaY) return;                // deltaY 0 = pohyb do strany
+  const px = e.deltaY * (e.deltaMode ? 33 : 1);  // Firefox může hlásit řádky místo pixelů
+  if (e.ctrlKey || ruka) {
+    e.preventDefault();
+    posunStranku(pohled.z * Math.exp(-px * 0.0015), b, b.ex, b.ey);
+    return;
+  }
+  if (!p.img || !inPoly(b.x, b.y, r.poly)) return;
+  e.preventDefault();
+  posunFotku(p, r, vyrez(p.img, r.w, r.h, p), p.fz * Math.exp(-px * 0.0015), b, b);
+  clearTimeout(kolecko);
+  kolecko = setTimeout(() => { if (!gesto) doostri(); }, 200);
+}, { passive: false });
+
+// ===== Přiblížení náhledu =====
+// Mění se jen zobrazení (CSS transform), samotná stránka ani PNG ne.
+const MAX_Z = 8;                                 // největší zvětšení stránky
+let rezim = '';                                  // '' = celá stránka, 'panel' = drží se vybraného panelu, 'volny' = podle prstů
+let ruka = false;                                // true = všechna tažení posouvají stránku
+// z = zvětšení, sx/sy = bod stránky uprostřed okna, x/y = z toho spočítaný posun plátna v px obrazovky
+const pohled = { z: 1, sx: 0, sy: 0, x: 0, y: 0 };
+
+function nastavPohled() {
+  const o = $('okno'), k = cv.clientWidth / W;   // clientWidth a offsetLeft transform neovlivní
+  const ow = o.clientWidth, oh = cv.clientHeight, v = pohled;
+  if (rezim === 'panel') {
+    const r = rects()[act], okraj = 8;           // kousek okolí nechat vidět
+    const z = Math.min((ow - 2 * okraj) / (r.w * k), (oh - 2 * okraj) / (r.h * k));
+    v.z = Math.max(1, Math.min(MAX_Z, z));
+    v.sx = r.x + r.w / 2; v.sy = r.y + r.h / 2;
+  } else if (rezim === 'volny') {
+    // stránka nesmí z okna ujet: půl okna v jednotkách stránky je nejmenší vzdálenost středu od kraje
+    const mez = (stred, cela, pul) => 2 * pul >= cela ? cela / 2 : Math.max(pul, Math.min(cela - pul, stred));
+    v.sx = mez(v.sx, W, ow / 2 / (k * v.z));
+    v.sy = mez(v.sy, H, oh / 2 / (k * v.z));
+  } else { v.z = 1; v.sx = W / 2; v.sy = H / 2; }
+  v.x = rezim ? ow / 2 - cv.offsetLeft - v.sx * k * v.z : 0;
+  v.y = rezim ? oh / 2 - v.sy * k * v.z : 0;
+  o.classList.toggle('lupa', !!rezim);           // !! převede text na true/false
+  cv.style.transform = rezim ? `translate(${v.x}px, ${v.y}px) scale(${v.z})` : '';
+  $('lupa').textContent = rezim ? 'Celá stránka' : 'Přiblížit panel';
+  $('minus').disabled = !rezim;
+  $('plus').disabled = v.z >= MAX_Z;
+  umistiEditor();                                // pole s textem se drží svého místa
+}
+// Zvětší stránku na z tak, aby její bod b ležel na obrazovce v místě ex, ey
+function posunStranku(z, b, ex, ey) {
+  z = Math.max(1, Math.min(MAX_Z, z));
+  rezim = z > 1.01 ? 'volny' : '';               // skoro celá stránka = celá stránka
+  const o = $('okno').getBoundingClientRect(), k = cv.clientWidth / W * z;
+  pohled.z = z;
+  pohled.sx = b.x + (o.width / 2 - (ex - o.left)) / k;
+  pohled.sy = b.y + (cv.clientHeight / 2 - (ey - o.top)) / k;
+  nastavPohled();
+}
+// Tlačítka − a +: zvětšení kolem středu okna
+function krokZ(nasobek) {
+  const o = $('okno').getBoundingClientRect();
+  posunStranku(pohled.z * nasobek, { x: pohled.sx, y: pohled.sy }, o.left + o.width / 2, o.top + cv.clientHeight / 2);
+}
+$('plus').addEventListener('click', () => krokZ(1.5));
+$('minus').addEventListener('click', () => krokZ(1 / 1.5));
+function nastavRuku(zap) {
+  ruka = zap;
+  $('ruka').setAttribute('aria-pressed', zap);
+}
+$('ruka').addEventListener('click', () => nastavRuku(!ruka));
+$('lupa').addEventListener('click', () => {
+  rezim = rezim ? '' : 'panel';
+  if (!rezim) nastavRuku(false);                 // u celé stránky není co posouvat
+  nastavPohled();
+});
+window.addEventListener('resize', nastavPohled);   // otočení telefonu, vysunutí klávesnice
+
+// ===== Úprava textu přímo v náhledu =====
+// Pole #edt leží nad textem. Každou změnu přepíše do formuláře, a ten se postará o zbytek.
+let upravuji = '';                               // 'ti', 'ca', 'bu', nebo '' = zavřeno
+let mistoEditoru = null;                         // poslední známé místo (smazaný text už žádné nemá)
+function otevriEditor(id) {
+  upravuji = id; mistoEditoru = null;
+  const el = $('edt');
+  el.value = P(act)[id];
+  el.enterKeyHint = id === 'ca' ? 'enter' : 'done';   // popis klávesy Enter na telefonu
+  el.hidden = false;
+  umistiEditor();
+  el.focus({ preventScroll: true }); el.select();
+}
+function zavriEditor() {
+  if (!upravuji) return;
+  upravuji = '';                                 // napřed vynulovat: skrytí vyvolá blur a ten zavolá zavriEditor znovu
+  $('edt').hidden = true;
+}
+function umistiEditor() {
+  if (!upravuji) return;
+  const m = mistoEditoru = (P(act).mista || {})[upravuji] || mistoEditoru;
+  if (!m) return;
+  const el = $('edt'), k = cv.clientWidth / W * pohled.z;   // k = px obrazovky na jeden px stránky
+  const sirka = $('okno').clientWidth, vyska = cv.clientHeight;
+  const w = Math.min(sirka, Math.max(180, m.w * k)), h = Math.max(upravuji === 'ca' ? 62 : 40, m.h * k);
+  const mez = (v, max) => Math.max(0, Math.min(max, v));   // nenechat pole vyčnívat z okna
+  el.style.width = w + 'px'; el.style.height = h + 'px';
+  el.style.left = mez(cv.offsetLeft + pohled.x + m.x * k, sirka - w) + 'px';
+  el.style.top = mez(pohled.y + m.y * k, vyska - h) + 'px';
+}
+$('edt').addEventListener('input', () => {
+  const pole = $(upravuji);
+  if (!pole) return;
+  // titulek a bublina jsou jednořádkové: vložený konec řádku by zmizel a slova by se slepila → mezera
+  if (upravuji !== 'ca' && /[\r\n]/.test($('edt').value)) $('edt').value = $('edt').value.replace(/[\r\n]+/g, ' ');
+  pole.value = $('edt').value;
+  pole.dispatchEvent(new Event('input'));        // jako by uživatel psal do formuláře
+});
+$('edt').addEventListener('keydown', e => {
+  // Enter právě potvrzuje návrh klávesnice; Safari to místo isComposing hlásí kódem 229
+  if (e.isComposing || e.keyCode === 229) return;
+  // titulek a bublina jsou jednořádková pole → Enter = hotovo; v popisku dělá nový řádek
+  if (e.key === 'Escape' || (e.key === 'Enter' && (upravuji !== 'ca' || e.ctrlKey))) { e.preventDefault(); zavriEditor(); }
+});
+$('edt').addEventListener('blur', zavriEditor);
 
 // Tlačítka ◀ ▶: posun výběru o -1 / +1; % n zajistí přeskok z posledního na první a naopak
 function posunPanel(o) {
@@ -661,6 +925,7 @@ $('next').addEventListener('click', () => posunPanel(1));
 
 // Stažení PNG (bez zvýraznění vybraného panelu)
 $('dl').addEventListener('click', () => {
+  rychly = -1;                                   // do souboru vždy plná kvalita, i těsně po otočení kolečka
   render(false);
   cv.toBlob(b => {
     if (b) {                                     // toBlob může výjimečně vrátit null
@@ -677,7 +942,7 @@ $('dl').addEventListener('click', () => {
 // Spočítá, kam a jak velkou fotku nakreslit, aby zakryla celou plochu w×h. Vrací x, y (levý horní roh,
 // 0 nebo záporný) a dw, dh (velikost po zvětšení). v = objekt s fz, fx, fy, tedy přímo panel.
 // Posun je podíl přesahu: 0 % = levý/horní okraj fotky, 100 % = pravý/dolní, takže nikdy nevznikne díra.
-// Pro budoucí tažení prstem o d px platí obráceně: fx -= 100 * d / (dw - w).
+// Opačný výpočet (z polohy na posun) dělá posunFotku().
 function vyrez(img, w, h, v) {
   const sc = Math.max(w / img.width, h / img.height) * v.fz / 100;   // větší z poměrů → zakryje celý panel
   const dw = img.width * sc, dh = img.height * sc;
@@ -854,8 +1119,10 @@ function drawPanel(i, r, pal) {
   ctx.save();
   polyPath(r.poly); ctx.clip();                          // vše se ořízne do tvaru panelu
   if (p.img) {
-    if (!p.styled || p.styled.width !== r.w || p.styled.height !== r.h) p.styled = stylize(p.img, r.w, r.h, p);
-    ctx.drawImage(p.styled, r.x, r.y);
+    // během tažení se filtr počítá v menším rozlišení a výsledek se roztáhne → pohyb netrhá
+    const q = i === rychly ? RYCHLE : 1, fw = Math.round(r.w * q), fh = Math.round(r.h * q);
+    if (!p.styled || p.styled.width !== fw || p.styled.height !== fh) p.styled = stylize(p.img, fw, fh, p);
+    ctx.drawImage(p.styled, r.x, r.y, r.w, r.h);
   } else {                                               // prázdný panel
     ctx.fillStyle = pal.a; ctx.fillRect(r.x, r.y, r.w, r.h);
     ctx.fillStyle = '#fff'; ctx.font = `${Math.round(48 * s)}px ${FONT}`; ctx.textAlign = 'center';
@@ -871,6 +1138,9 @@ function drawPanel(i, r, pal) {
   ctx.translate(r.sx, r.sy);                             // texty relativně k bezpečné oblasti
   const sw = r.sw, sh = r.sh;
   const ti = p.ti.trim(), ca = p.ca.trim(), bu = p.bu.trim();
+  // Zapamatuje si, kde na stránce text leží, aby šel najít prstem (viz textPod)
+  p.mista = {};
+  const misto = (id, x, y, w, h) => p.mista[id] = { x: r.sx + x, y: r.sy + y, w, h };
 
   if (pal.mp) {
     // ---- Noir fotokomiks: titulek s obrysem, tmavý popisek s akcentním pruhem, tmavá bublina
@@ -881,11 +1151,13 @@ function drawPanel(i, r, pal) {
       ctx.lineJoin = 'round'; ctx.strokeStyle = '#000'; ctx.lineWidth = 9 * sT;
       lines.forEach((l, k) => { ctx.strokeText(l, 0, 50 * sT + k * lh); ctx.fillStyle = '#efe6cf'; ctx.fillText(l, 0, 50 * sT + k * lh); });
       ctx.fillStyle = pal.ac2; ctx.fillRect(0, 62 * sT + (lines.length - 1) * lh, Math.min(sw, 120 * sT), 6 * sT);
+      misto('ti', 0, 0, Math.max(...lines.map(l => ctx.measureText(l).width)), lines.length * lh + 6 * sT);
       if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
     }
     if (ca) {
       ctx.font = `${Math.round(38 * sC)}px ${fC}`;
       const pad = 16 * sC, lines = wrap(ca, sw - 2 * pad - 12 * sC), lh = 46 * sC, bh = lines.length * lh + 1.6 * pad, top = sh - bh;
+      misto('ca', 0, top, sw, bh);
       ctx.fillStyle = 'rgba(0,0,0,.8)'; ctx.fillRect(0, top, sw, bh);
       ctx.fillStyle = pal.ac2; ctx.fillRect(0, top, 6 * sC, bh);
       ctx.fillStyle = '#f1e8d0';
@@ -896,6 +1168,7 @@ function drawPanel(i, r, pal) {
       const bw = Math.min(520 * sB, sw * 0.9), lines = wrap(bu, bw - 36 * sB), lh = 48 * sB, bh = lines.length * lh + 30 * sB;
       const cx = Math.max(bw / 2, Math.min(sw - bw / 2, p.bx * sw)), cy = Math.max(bh / 2, Math.min(sh - bh / 2, p.by * sh));
       const x = cx - bw / 2, y = cy - bh / 2;
+      misto('bu', x, y, bw, bh);
       ctx.fillStyle = 'rgba(8,10,14,.84)'; ctx.strokeStyle = pal.ac2; ctx.lineWidth = 2 * sB;
       ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 10 * sB); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
@@ -913,6 +1186,7 @@ function drawPanel(i, r, pal) {
     if (ti) {
       ctx.font = `bold ${Math.round(54 * sT)}px ${fT}`;
       const pad = 14 * sT, lines = wrap(ti, sw - 2 * pad), lh = 64 * sT;
+      misto('ti', 0, 0, Math.min(sw, Math.max(...lines.map(l => ctx.measureText(l).width)) + 2 * pad), lines.length * (lh + 6 * sT));
       lines.forEach((l, k) => {
         const y = k * (lh + 6 * sT);
         const bw = Math.min(sw, ctx.measureText(l).width + 2 * pad);
@@ -925,6 +1199,7 @@ function drawPanel(i, r, pal) {
       ctx.font = `${Math.round(36 * sC)}px ${fC}`;
       const pad = 16 * sC, lines = wrap('> ' + ca, sw - 2 * pad), lh = 46 * sC;
       const bh = lines.length * lh + 2 * pad, top = sh - bh;
+      misto('ca', 0, top, sw, bh);
       ctx.fillStyle = 'rgba(0,0,0,.85)'; ctx.fillRect(0, top, sw, bh);
       ctx.setLineDash([14 * sC, 8 * sC]);                                    // čárkovaná horní linka
       ctx.strokeStyle = pal.ac3; ctx.lineWidth = 3 * sC;
@@ -946,6 +1221,7 @@ function drawPanel(i, r, pal) {
       const cx = Math.max(bw / 2, Math.min(sw - bw / 2, p.bx * sw));
       const cy = Math.max(bh / 2, Math.min(sh - bh / 2 - 40 * sB, p.by * sh));
       const x = cx - bw / 2, y = cy - bh / 2;
+      misto('bu', x, y, bw, bh);
       // stín posunutý do strany v druhém akcentu
       ctx.fillStyle = pal.ac3; ctx.fillRect(x + 8 * sB, y + 8 * sB, bw, bh);
       ctx.fillStyle = '#05050a'; ctx.fillRect(x, y, bw, bh);                // tělo zprávy
@@ -969,6 +1245,7 @@ function drawPanel(i, r, pal) {
       const t = sT * Math.min(1, sw / potreba);              // t = upravené měřítko titulku
       ctx.font = `${Math.round(64 * t)}px ${fT}`;
       const bw = ctx.measureText(ti).width + 50 * t, bh = 86 * t;
+      misto('ti', 0, 0, bw + 14 * t, bh);
       ctx.save(); ctx.transform(1, 0, -0.18, 1, 0, 0); ctx.translate(14 * t, 0);
       ctx.fillStyle = '#ffe600'; ctx.strokeStyle = '#000'; ctx.lineWidth = 6 * t;
       ctx.fillRect(0, 0, bw, bh); ctx.strokeRect(0, 0, bw, bh);
@@ -977,6 +1254,7 @@ function drawPanel(i, r, pal) {
     if (ca) {
       ctx.font = `${Math.round(46 * sC)}px ${fC}`;
       const pad = 14 * sC, lines = wrap(ca, sw - 4 * pad), lh = 54 * sC, bh = lines.length * lh + 30 * sC, top = sh - bh;
+      misto('ca', 0, top, sw, bh);
       ctx.fillStyle = '#ffe600'; ctx.strokeStyle = '#000'; ctx.lineWidth = 6 * sC;
       ctx.fillRect(0, top, sw, bh); ctx.strokeRect(0, top, sw, bh);
       ctx.fillStyle = '#000';
@@ -987,6 +1265,7 @@ function drawPanel(i, r, pal) {
       const bw = Math.min(480 * sB, sw * 0.9), lines = wrap(bu, bw - 50 * sB), lh = 58 * sB, bh = lines.length * lh + 40 * sB;
       const cx = Math.max(bw / 2, Math.min(sw - bw / 2, p.bx * sw)), cy = Math.max(bh / 2, Math.min(sh - bh / 2 - 60 * sB, p.by * sh));
       const x = cx - bw / 2, y = cy - bh / 2;
+      misto('bu', x, y, bw, bh);
       ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 7 * sB; ctx.lineJoin = 'round';
       ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 30 * sB); ctx.fill(); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(x + 50 * sB, y + bh - 2); ctx.lineTo(x + 25 * sB, y + bh + 58 * sB); ctx.lineTo(x + 110 * sB, y + bh - 2);
@@ -1071,6 +1350,7 @@ function render(hl = true) {
     ctx.save(); ctx.setLineDash([22, 12]); ctx.lineWidth = 6; ctx.strokeStyle = '#4c8dff';   // zvýraznění výběru v barvě akcentu
     polyPath(rs[act].poly); ctx.stroke(); ctx.restore();
   }
+  nastavPohled();                                // mohl se změnit vybraný panel, rozvržení nebo místo textu
   if (hl) { updVyrez(rs[act]); ulozPozdeji(); }  // každá změna končí překreslením → tady ji i uložit
 }
 
