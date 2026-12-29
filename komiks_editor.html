@@ -212,6 +212,18 @@
     </div>
     <input id="bu" style="margin-top:8px" aria-label="Text bubliny" placeholder="prázdné = bez bubliny">
     <div class="row">
+      <div><label for="druh">Druh</label><select id="druh">
+        <option value="">Běžná</option>
+        <option value="mysl">Myšlenková</option>
+        <option value="krik">Křičící</option>
+      </select></div>
+      <div><label for="oc">Ocásek</label><select id="oc">
+        <option value="">Podle stylu</option>
+        <option value="bod">Namířený</option>
+        <option value="bez">Bez ocásku</option>
+      </select></div>
+    </div>
+    <div class="row">
       <div><label for="fB">Písmo</label><select id="fB" class="fsel"></select></div>
       <div><label for="tsB">Velikost: <span id="tsBv"></span> %</label>
         <input id="tsB" type="range" min="50" max="200" step="5" value="100"></div>
@@ -269,7 +281,7 @@
     <button id="sdilet">Sdílet</button>
     <button id="dl">Stáhnout PNG</button>
   </div>
-  <small id="hint">Klik na panel = výběr. Ve vybraném panelu: tažení posouvá fotku nebo bublinu, kolečko přibližuje, klik na text ho upraví. Ctrl + kolečko přibližuje celou stránku.</small>
+  <small id="hint">Klik na panel = výběr. Ve vybraném panelu: tažení posouvá fotku nebo bublinu, kolečko myši přibližuje, klik na text ho upraví. Modrý puntík u bubliny přetáhni k postavě, tam bude mířit ocásek. Ctrl + kolečko přibližuje celou stránku.</small>
   <small id="info"></small>
 </div>
 </div>
@@ -515,15 +527,17 @@ const panels = [];
 // ti/ca = titulek a popisek; tsT/tsC = velikosti v %; fT/fC = písmo ('' = výchozí podle stylu)
 // bubliny = seznam bublin, poslední leží navrchu; vyb = index vybrané bubliny, tu ukazuje formulář
 // Jedna bublina: t = text, ts = velikost v %, f = písmo, bx/by = poloha středu v podílech panelu.
+// druh = '' běžná, 'mysl' myšlenková, 'krik' křičící
+// oc = ocásek: '' podle stylu, 'bod' míří na bod ox/oy (podíly panelu, jako bx/by), 'bez' žádný
 // { ...vychozi, ...zmeny } = nový objekt: napřed výchozí hodnoty, pak přes ně ty zadané
-const bublina = zmeny => ({ t: '', ts: 100, f: '', bx: .35, by: .3, ...zmeny });
+const bublina = zmeny => ({ t: '', ts: 100, f: '', bx: .35, by: .3, druh: '', oc: '', ox: 0, oy: 0, ...zmeny });
 // Panel má v seznamu vždy aspoň jednu bublinu; prázdná se nekreslí
 const P = i => panels[i] || (panels[i] = {
   img: null, styled: null, blob: null, fotka: '', fz: 100, fx: 50, fy: 50,
   ti: '', ca: '', tsT: 100, tsC: 100, fT: '', fC: '', bubliny: [bublina()], vyb: 0
 });
 const TXT = ['ti', 'ca', 'tsT', 'tsC', 'fT', 'fC'];   // id prvku formuláře = název vlastnosti panelu
-const BUB = { bu: 't', tsB: 'ts', fB: 'f' };       // id prvku formuláře → vlastnost vybrané bubliny
+const BUB = { bu: 't', tsB: 'ts', fB: 'f', druh: 'druh', oc: 'oc' };   // id prvku formuláře → vlastnost vybrané bubliny
 const VYREZ = ['fz', 'fx', 'fy'];                // totéž pro výřez fotky
 // Nabídky písma u jednotlivých textů: "Výchozí" + stejné volby jako hlavní nabídka písma
 document.querySelectorAll('.fsel').forEach(el => el.innerHTML = '<option value="">Výchozí</option>' + $('fnt').innerHTML);
@@ -564,7 +578,7 @@ const inval = () => panels.forEach(p => p && (p.styled = null));   // změna sty
 function loadUI() {
   $('pn').textContent = act + 1;
   const p = P(act), b = p.bubliny[p.vyb], n = p.bubliny.length;
-  for (const id in BUB) $(id).value = b[BUB[id]];   // for…in prochází klíče objektu: bu, tsB, fB
+  for (const id in BUB) $(id).value = b[BUB[id]];   // for…in prochází klíče objektu: bu, tsB, fB…
   $('bn').textContent = p.vyb + 1; $('bz').textContent = n;
   $('bPrev').disabled = $('bNext').disabled = n < 2;
   $('bMinus').disabled = n < 2 && !b.t;
@@ -663,6 +677,10 @@ TXT.forEach(id => pripojPole(id, v => P(act)[id] = v));
 Object.keys(BUB).forEach(id => pripojPole(id, v => {
   const p = P(act);
   p.bubliny[p.vyb][BUB[id]] = v;
+  if (id === 'oc' && v === 'bod') {              // namířit z nabídky: začít tam, kde je teď puntík
+    const r = rects()[act];
+    namirOcasek(p, r, p.uchop || { x: r.x + r.w / 2, y: r.y + r.h / 2 });
+  }
   $('bMinus').disabled = p.bubliny.length < 2 && !p.bubliny[p.vyb].t;
 }));
 
@@ -696,6 +714,13 @@ $('bNext').addEventListener('click', () => posunBublinu(1));
 $('bPlus').addEventListener('click', () => { pridejBublinu(); $('bu').focus(); });
 $('bMinus').addEventListener('click', smazBublinu);
 $('novaB').addEventListener('click', () => { pridejBublinu(); otevriEditor('bu'); });   // psát rovnou v náhledu
+// Namíří ocásek vybrané bubliny na bod stránky b; r = panel, ven z něj ocásek nesmí
+function namirOcasek(p, r, b) {
+  const mez = (v, od, delka) => Math.max(od, Math.min(od + delka, v));
+  Object.assign(p.bubliny[p.vyb], {
+    oc: 'bod', ox: (mez(b.x, r.x, r.w) - r.sx) / r.sw, oy: (mez(b.y, r.y, r.h) - r.sy) / r.sh
+  });
+}
 // Výřez fotky ve vybraném panelu: zahodit zpracovanou fotku a spočítat ji znovu
 VYREZ.forEach(id => $(id).addEventListener('input', () => {
   const p = P(act);
@@ -725,6 +750,7 @@ $('stk').addEventListener('change', () => render());
 // Pointer events hlásí všechna zařízení stejně; každý prst má vlastní číslo pointerId.
 //   klepnutí na jiný panel = výběr, klepnutí na text ve vybraném panelu = úprava textu
 //   tažení ve vybraném panelu = posun fotky nebo bubliny, dva prsty nebo kolečko = přiblížení fotky
+//   tažení puntíku u vybrané bubliny = kam míří ocásek
 //   mimo vybranou fotku (nebo se zapnutou rukou ✋) totéž posouvá a přibližuje celou stránku
 const RYCHLE = 0.35;                             // zmenšení fotky během tažení (podíl strany)
 const PRAH = 8;                                  // o kolik px obrazovky se prst smí pohnout, aby to bylo klepnutí
@@ -750,6 +776,16 @@ function textPod(b, p, okraj) {
   });
 }
 const okrajPro = typ => typ === 'mouse' ? 0 : 10 * W / cv.getBoundingClientRect().width;   // 10 px obrazovky
+
+const vObdelniku = (b, m) => b.x >= m.x && b.x <= m.x + m.w && b.y >= m.y && b.y <= m.y + m.h;
+// Je bod na puntíku ocásku? Uvnitř bubliny ne, tam má přednost její text.
+const PUNTIK = 20;                               // poloměr puntíku v px stránky
+function naUchopu(b, p, typ) {
+  const u = p.uchop, m = p.mista && p.mista['bu' + p.vyb];
+  if (!u || !m || vObdelniku(b, m)) return false;
+  const dosah = (typ === 'mouse' ? 10 : 20) * W / cv.getBoundingClientRect().width;   // px obrazovky → stránky
+  return Math.hypot(b.x - u.x, b.y - u.y) <= Math.max(PUNTIK, dosah);
+}
 
 // Střed prstů a jejich vzdálenost (u jednoho prstu 1, takže se přiblížení nemění)
 function stav2() {
@@ -796,19 +832,22 @@ cv.addEventListener('pointerdown', e => {
   prsty.set(e.pointerId, b);
   cv.setPointerCapture(e.pointerId);             // události chodí dál, i když ukazatel z plátna vyjede
   if (prsty.size === 1) {
-    const text = vPanelu ? textPod(b, p, okrajPro(e.pointerType)) : undefined;
+    const uchop = !ruka && naUchopu(b, p, e.pointerType);
+    // na puntíku se text hledá přesně: tažení míří ocásek, ale klepnutí na text pod ním ho pořád otevře
+    const text = vPanelu ? textPod(b, p, uchop ? 0 : okrajPro(e.pointerType)) : undefined;
     gesto = { cx: e.clientX, cy: e.clientY, b, text, tah: false,
-              druh: ruka ? 'stranka' : jeBublina(text) ? 'bublina' : vPanelu && p.img ? 'fotka'
+              druh: ruka ? 'stranka' : uchop ? 'ocas' : jeBublina(text) ? 'bublina' : vPanelu && p.img ? 'fotka'
                 : rezim ? 'stranka' : '' };      // '' = nechat rolovat
-    if (jeBublina(text)) {
+    if (uchop) gesto.m = p.uchop;
+    else if (jeBublina(text)) {
       p.vyb = +text.slice(2);                    // 'bu3' → 3; dotyk bublinu zároveň vybere
       loadUI(); naplanujRender();
     }
     if (gesto.druh === 'bublina') gesto.m = p.mista[text];
   } else if (gesto) {                            // druhý prst: přiblížení, a už to nebude klepnutí
     gesto.tah = true;
-    // rozhoduje, kde začal první prst: na vybrané fotce (nebo bublině nad ní) = fotka, jinak stránka
-    gesto.druh = p.img && ['fotka', 'bublina'].includes(gesto.druh) ? 'fotka' : 'stranka';
+    // rozhoduje, kde začal první prst: na vybrané fotce (nebo bublině či puntíku nad ní) = fotka, jinak stránka
+    gesto.druh = p.img && ['fotka', 'bublina', 'ocas'].includes(gesto.druh) ? 'fotka' : 'stranka';
   }
   if (gesto) zacniTah();
 });
@@ -828,6 +867,9 @@ cv.addEventListener('pointermove', e => {
     b.bx = mez((m.x + m.w / 2 + ted.x - gesto.od.x - r.sx) / r.sw);
     b.by = mez((m.y + m.h / 2 + ted.y - gesto.od.y - r.sy) / r.sh);
     naplanujRender();
+  } else if (gesto.druh === 'ocas') {
+    namirOcasek(p, r, { x: gesto.m.x + ted.x - gesto.od.x, y: gesto.m.y + ted.y - gesto.od.y });
+    naplanujRender();
   }
 });
 function konecPrstu(e) {
@@ -836,6 +878,12 @@ function konecPrstu(e) {
   const g = gesto;
   gesto = null;
   doostri();
+  if (g.druh === 'ocas' && g.tah) {
+    const p = P(act), b = p.bubliny[p.vyb], r = g.r, m = p.mista['bu' + p.vyb];
+    // puntík puštěný do bubliny = ocásek zrušit
+    if (m && vObdelniku({ x: r.sx + b.ox * r.sw, y: r.sy + b.oy * r.sh }, m)) b.oc = 'bez';
+    loadUI(); render();
+  }
   // pointercancel = systém si dotyk převzal (třeba na rolování), to klepnutí není
   if (e.type === 'pointerup' && !g.tah) klepnuti(g);
 }
@@ -846,7 +894,10 @@ function klepnuti(g) {
   const i = rects().findIndex(c => inPoly(g.b.x, g.b.y, c.poly));
   if (i < 0) return;
   if (i !== act) { act = i; loadUI(); render(); }
-  else if (g.text) otevriEditor(jeBublina(g.text) ? 'bu' : g.text);
+  else if (g.text) {
+    if (jeBublina(g.text)) { P(act).vyb = +g.text.slice(2); loadUI(); render(); }
+    otevriEditor(jeBublina(g.text) ? 'bu' : g.text);
+  }
 }
 
 // Rolování stránky: zakázat ho jen tam, kde tah něco posouvá. Jinde stránka roluje normálně.
@@ -1247,6 +1298,77 @@ function wrap(t, maxW) {
 // Cesta polygonu
 function polyPath(poly) { ctx.beginPath(); poly.forEach((q, i) => i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])); ctx.closePath(); }
 
+// ===== Tvar bubliny =====
+// Vlnka na obrysu: a = výška, d = délka jedné vlny (obojí se násobí měřítkem bubliny)
+const VLNA = { mysl: { a: 18, d: 62 }, krik: { a: 30, d: 46 } };
+// Obrys bubliny jako body [x, y, s]; s = vzdálenost od začátku obrysu.
+// Jde se po směru hodin po obdélníku s kulatými rohy (r) a každý bod se posune ven o výšku vlnky:
+// oblouky udělají obláček, trojúhelníky výbuch. Text zůstává uvnitř obdélníku, takže se vlnky nedotkne.
+function obrys(x, y, w, h, r, m, druh) {
+  r = Math.min(r, w / 2, h / 2);
+  const obvod = 2 * (w + h - 4 * r) + 2 * Math.PI * r, v = VLNA[druh];
+  const n = v ? Math.max(6, Math.round(obvod / (v.d * m))) : 0;   // celý počet vln, aby konec navázal na začátek
+  const krok = v ? obvod / n / 16 : 3;           // vzdálenost sousedních bodů
+  const body = [];
+  let hotovo = 0;                                // délka už projitých úseků
+  // px, py = místo na obrysu, nx, ny = směr ven
+  const pridej = (px, py, nx, ny, s) => {
+    let ven = 0;
+    if (v) {
+      const u = s / obvod * n, k = Math.floor(u), f = u - k;   // k = kolikátá vlna, f = 0..1 uvnitř ní
+      ven = v.a * m * (druh === 'mysl' ? Math.sin(Math.PI * f) : (1 - Math.abs(2 * f - 1)) * (0.55 + 0.45 * hash(k, 7)));
+    }
+    body.push([px + nx * ven, py + ny * ven, s]);
+  };
+  // strany: začátek, směr (dx, dy) a délka; směr ven je (dy, -dx)
+  [[x + r, y, 1, 0, w - 2 * r], [x + w, y + r, 0, 1, h - 2 * r],
+   [x + w - r, y + h, -1, 0, w - 2 * r], [x, y + h - r, 0, -1, h - 2 * r]].forEach(([ax, ay, dx, dy, delka]) => {
+    for (let s = 0; s < delka; s += krok) pridej(ax + dx * s, ay + dy * s, dy, -dx, hotovo + s);
+    hotovo += delka;
+    // roh za stranou: čtvrtkruh, směr ven se plynule otáčí z (dy, -dx) do (dx, dy)
+    const oblouk = Math.PI / 2 * r, sx = ax + dx * delka - dy * r, sy = ay + dy * delka + dx * r;
+    for (let s = 0; s < oblouk; s += krok) {
+      const c = Math.cos(s / r), q = Math.sin(s / r), nx = dy * c + dx * q, ny = -dx * c + dy * q;
+      pridej(sx + nx * r, sy + ny * r, nx, ny, hotovo + s);
+    }
+    hotovo += oblouk;
+  });
+  body.obvod = obvod;
+  return body;
+}
+// Kde z bubliny vyrůstá ocásek mířící na hrot: bod obrysu, který leží směrem k hrotu.
+// Nehledí se přímo ze středu, ale z místa posunutého k hrotu, jinak by u široké bubliny ležel ocásek moc naplocho.
+function korenOcasku(telo, x, y, w, h, [hx, hy]) {
+  const ox = x + w / 2 + Math.max(-w / 2, Math.min(w / 2, hx - x - w / 2)) * 0.6, oy = y + h / 2;
+  const uhel = b => {                            // kosinus úhlu mezi směrem k bodu a směrem k hrotu; 1 = stejný směr
+    const ax = b[0] - ox, ay = b[1] - oy, bx = hx - ox, by = hy - oy;
+    return (ax * bx + ay * by) / (Math.hypot(ax, ay) * Math.hypot(bx, by) || 1);
+  };
+  return telo.reduce((a, b) => uhel(b) > uhel(a) ? b : a);   // reduce projde pole a nechá si nejlepší prvek
+}
+// Obrys bez kousku kolem kořene (pul na každou stranu). Začíná a končí u ocásku, takže stačí přidat hrot.
+function vyriznout(telo, [kx, ky], pul) {
+  const dal = b => Math.hypot(b[0] - kx, b[1] - ky);
+  const s0 = telo.reduce((a, b) => dal(b) < dal(a) ? b : a)[2], o = telo.obvod;
+  const od = b => (b[2] - s0 + o) % o;           // vzdálenost po obvodu od kořene
+  return telo.filter(b => od(b) >= pul && od(b) <= o - pul).sort((a, b) => od(a) - od(b));
+}
+// Nakreslí ocásek (oc = výsledek funkce ocasek, null = bez něj) i tělo aktuální barvou výplně a čáry
+function kresliBublinu(telo, oc, druh, pul, m) {
+  if (oc && druh === 'mysl') kulickyOcasku(oc, m, true);
+  polyPath(oc && druh !== 'mysl' ? [oc.hrot, ...vyriznout(telo, oc.koren, pul)] : telo);
+  ctx.lineJoin = 'round'; ctx.fill(); ctx.stroke();
+}
+// Ocásek myšlenky: zmenšující se kuličky od bubliny k hrotu
+function kulickyOcasku({ koren: [kx, ky], hrot: [hx, hy] }, m, cara) {
+  const n = Math.max(3, Math.min(6, Math.round(Math.hypot(hx - kx, hy - ky) / (50 * m))));
+  for (let k = 1; k <= n; k++) {
+    const t = k / n;                             // 0 = u bubliny, 1 = na hrotu
+    ctx.beginPath(); ctx.arc(kx + (hx - kx) * t, ky + (hy - ky) * t, (17 - 10 * t) * m, 0, Math.PI * 2);
+    ctx.fill(); if (cara) ctx.stroke();
+  }
+}
+
 // ===== Vykreslení jednoho panelu včetně textů =====
 function drawPanel(i, r, pal) {
   const p = P(i);
@@ -1278,12 +1400,35 @@ function drawPanel(i, r, pal) {
   const sw = r.sw, sh = r.sh;
   const ti = p.ti.trim(), ca = p.ca.trim();
   // Zapamatuje si, kde na stránce text leží, aby šel najít prstem (viz textPod)
-  p.mista = {};
+  p.mista = {}; p.uchop = null;                          // uchop = puntík ocásku vybrané bubliny
   // Zavolá kresli(text, měřítko, písmo, bublina) pro každou neprázdnou bublinu; tvar určuje styl
   const kazdaBublina = kresli => p.bubliny.forEach((b, n) => {
     if (b.t.trim()) kresli(b.t.trim(), s * b.ts / 100, b.f ? FONTS[b.f] : FONT, b, 'bu' + n);
   });
   const misto = (id, x, y, w, h) => p.mista[id] = { x: r.sx + x, y: r.sy + y, w, h };
+  // O kolik vlnky vyčnívají z obdélníku bubliny (běžná bublina žádné nemá)
+  const presah = (b, m) => b.druh ? VLNA[b.druh].a * m : 0;
+  // Střed bubliny, aby se i s vlnkami vešla do panelu; dole = místo navíc pod ní pro ocásek
+  const stredB = (b, bw, bh, a, dole) => [
+    Math.max(bw / 2 + a, Math.min(sw - bw / 2 - a, b.bx * sw)),
+    Math.max(bh / 2 + a, Math.min(sh - bh / 2 - a - dole, b.by * sh))];
+  // Kudy vede ocásek: { koren, hrot }, nebo null = žádný. Zároveň zapíše, kde má být puntík.
+  // v = výchozí ocásek stylu: hrot hx (od levého kraje) a hy (pod bublinou), kořen kx, vzdy = má ho i běžná bublina
+  const ocasek = (b, klic, telo, x, y, bw, bh, m, v) => {
+    const a = presah(b, m), kraj = r.x - r.sx, vrch = r.y - r.sy;   // levý horní roh celého panelu
+    let hrot = [x + v.hx * m, y + bh + a + v.hy * m], koren = [x + v.kx * m, y + bh];
+    let je = b.oc === '' && (v.vzdy || b.druh === 'mysl');
+    if (b.oc === 'bod') {
+      const cil = [Math.max(kraj, Math.min(kraj + r.w, b.ox * sw)), Math.max(vrch, Math.min(vrch + r.h, b.oy * sh))];
+      je = !vObdelniku({ x: cil[0], y: cil[1] }, { x: x - a, y: y - a, w: bw + 2 * a, h: bh + 2 * a });   // zakrytý hrot nekreslit
+      // během tažení je puntík pod prstem, i když je zrovna nad bublinou
+      if (je || (gesto && gesto.druh === 'ocas' && i === act)) { hrot = cil; koren = korenOcasku(telo, x, y, bw, bh, cil); }
+    }
+    // puntík bez ocásku čeká pod bublinou; když tam není místo, tak nad ní
+    if (!je && b.oc !== 'bod' && hrot[1] > vrch + r.h - F) hrot[1] = y - a - v.hy * m;
+    if (klic === 'bu' + p.vyb) p.uchop = { x: r.sx + hrot[0], y: r.sy + hrot[1], je };
+    return je ? { hrot, koren } : null;
+  };
 
   if (pal.mp) {
     // ---- Noir fotokomiks: titulek s obrysem, tmavý popisek s akcentním pruhem, tmavá bublina
@@ -1308,12 +1453,14 @@ function drawPanel(i, r, pal) {
     }
     kazdaBublina((bu, sB, fB, b, klic) => {
       ctx.font = `${Math.round(40 * sB)}px ${fB}`;
-      const bw = Math.min(520 * sB, sw * 0.9), lines = wrap(bu, bw - 36 * sB), lh = 48 * sB, bh = lines.length * lh + 30 * sB;
-      const cx = Math.max(bw / 2, Math.min(sw - bw / 2, b.bx * sw)), cy = Math.max(bh / 2, Math.min(sh - bh / 2, b.by * sh));
+      const a = presah(b, sB), bw = Math.min(520 * sB, sw * 0.9 - 2 * a);
+      const lines = wrap(bu, bw - 36 * sB), lh = 48 * sB, bh = lines.length * lh + 30 * sB;
+      const [cx, cy] = stredB(b, bw, bh, a, b.druh === 'mysl' ? 60 * sB : 0);
       const x = cx - bw / 2, y = cy - bh / 2;
       misto(klic, x, y, bw, bh);
       ctx.fillStyle = 'rgba(8,10,14,.84)'; ctx.strokeStyle = pal.ac2; ctx.lineWidth = 2 * sB;
-      ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 10 * sB); ctx.fill(); ctx.stroke();
+      const telo = obrys(x, y, bw, bh, (b.druh ? 24 : 10) * sB, sB, b.druh);
+      kresliBublinu(telo, ocasek(b, klic, telo, x, y, bw, bh, sB, { hx: 40, hy: 50, kx: 80 }), b.druh, 22 * sB, sB);
       ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
       lines.forEach((l, k) => ctx.fillText(l, cx, y + 15 * sB + 31 * sB + k * lh));
       ctx.textAlign = 'left';
@@ -1359,22 +1506,31 @@ function drawPanel(i, r, pal) {
     }
     kazdaBublina((bu, sB, fB, b, klic) => {
       ctx.font = `bold ${Math.round(38 * sB)}px ${fB}`;
-      const bw = Math.min(520 * sB, sw * 0.9), lines = wrap(bu, bw - 40 * sB), lh = 48 * sB;
+      const a = presah(b, sB), bw = Math.min(520 * sB, sw * 0.9 - 2 * a), lines = wrap(bu, bw - 40 * sB), lh = 48 * sB;
       const head = 12 * sB, bh = lines.length * lh + 34 * sB + head;
-      const cx = Math.max(bw / 2, Math.min(sw - bw / 2, b.bx * sw));
-      const cy = Math.max(bh / 2, Math.min(sh - bh / 2 - 40 * sB, b.by * sh));
+      const [cx, cy] = stredB(b, bw, bh, a, 40 * sB);
       const x = cx - bw / 2, y = cy - bh / 2;
       misto(klic, x, y, bw, bh);
       // stín posunutý do strany v druhém akcentu
-      ctx.fillStyle = pal.ac3; ctx.fillRect(x + 8 * sB, y + 8 * sB, bw, bh);
-      ctx.fillStyle = '#05050a'; ctx.fillRect(x, y, bw, bh);                // tělo zprávy
-      ctx.fillStyle = pal.ac2; ctx.fillRect(x, y, bw, head);                // horní pruh "notifikace"
-      // ocásek: trojúhelník vlevo dole
-      ctx.beginPath(); ctx.moveTo(x + 30 * sB, y + bh); ctx.lineTo(x + 30 * sB, y + bh + 36 * sB); ctx.lineTo(x + 70 * sB, y + bh);
-      ctx.closePath(); ctx.fill();
-      // rohové závorky v druhém akcentu (vpravo dole)
-      ctx.strokeStyle = pal.ac3; ctx.lineWidth = 4 * sB;
-      ctx.beginPath(); ctx.moveTo(x + bw - 26 * sB, y + bh - 8 * sB); ctx.lineTo(x + bw - 8 * sB, y + bh - 8 * sB); ctx.lineTo(x + bw - 8 * sB, y + bh - 26 * sB); ctx.stroke();
+      const telo = obrys(x, y, bw, bh, b.druh ? 24 * sB : 0, sB, b.druh);
+      const oc = ocasek(b, klic, telo, x, y, bw, bh, sB, { hx: 30, hy: 36, kx: 50, vzdy: true });
+      ctx.fillStyle = pal.ac3; polyPath(telo.map(q => [q[0] + 8 * sB, q[1] + 8 * sB])); ctx.fill();
+      // ocásek má barvu akcentu a leží pod tělem zprávy: trojúhelník, u myšlenky kuličky
+      ctx.fillStyle = pal.ac2;
+      if (oc && b.druh === 'mysl') kulickyOcasku(oc, sB, false);
+      else if (oc) {
+        const zbytek = vyriznout(telo, oc.koren, 20 * sB);
+        polyPath([oc.hrot, zbytek[0], zbytek[zbytek.length - 1]]); ctx.fill();
+      }
+      ctx.fillStyle = '#05050a'; polyPath(telo); ctx.fill();                 // tělo zprávy
+      if (b.druh) {                                                         // obláček a výbuch: obrys místo pruhu a závorek
+        ctx.strokeStyle = pal.ac2; ctx.lineWidth = 4 * sB; ctx.lineJoin = 'round'; ctx.stroke();
+      } else {
+        ctx.fillStyle = pal.ac2; ctx.fillRect(x, y, bw, head);              // horní pruh "notifikace"
+        // rohové závorky v druhém akcentu (vpravo dole)
+        ctx.strokeStyle = pal.ac3; ctx.lineWidth = 4 * sB;
+        ctx.beginPath(); ctx.moveTo(x + bw - 26 * sB, y + bh - 8 * sB); ctx.lineTo(x + bw - 8 * sB, y + bh - 8 * sB); ctx.lineTo(x + bw - 8 * sB, y + bh - 26 * sB); ctx.stroke();
+      }
       ctx.textAlign = 'center';
       lines.forEach((l, k) => gText(l, cx, y + head + 14 * sB + 34 * sB + k * lh, 2 * sB));
       ctx.textAlign = 'left';
@@ -1405,15 +1561,14 @@ function drawPanel(i, r, pal) {
     }
     kazdaBublina((bu, sB, fB, b, klic) => {
       ctx.font = `${Math.round(50 * sB)}px ${fB}`;
-      const bw = Math.min(480 * sB, sw * 0.9), lines = wrap(bu, bw - 50 * sB), lh = 58 * sB, bh = lines.length * lh + 40 * sB;
-      const cx = Math.max(bw / 2, Math.min(sw - bw / 2, b.bx * sw)), cy = Math.max(bh / 2, Math.min(sh - bh / 2 - 60 * sB, b.by * sh));
+      const a = presah(b, sB), bw = Math.min(480 * sB, sw * 0.9 - 2 * a);
+      const lines = wrap(bu, bw - 50 * sB), lh = 58 * sB, bh = lines.length * lh + 40 * sB;
+      const [cx, cy] = stredB(b, bw, bh, a, 60 * sB);
       const x = cx - bw / 2, y = cy - bh / 2;
       misto(klic, x, y, bw, bh);
-      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 7 * sB; ctx.lineJoin = 'round';
-      ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 30 * sB); ctx.fill(); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(x + 50 * sB, y + bh - 2); ctx.lineTo(x + 25 * sB, y + bh + 58 * sB); ctx.lineTo(x + 110 * sB, y + bh - 2);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#fff'; ctx.fillRect(x + 54 * sB, y + bh - 8 * sB, 52 * sB, 12 * sB);  // zakryje čáru mezi tělem a ocáskem
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 7 * sB;
+      const telo = obrys(x, y, bw, bh, 30 * sB, sB, b.druh);
+      kresliBublinu(telo, ocasek(b, klic, telo, x, y, bw, bh, sB, { hx: 25, hy: 58, kx: 80, vzdy: true }), b.druh, 30 * sB, sB);
       ctx.fillStyle = '#000'; ctx.textAlign = 'center';
       lines.forEach((l, k) => ctx.fillText(l, cx, y + 50 * sB + k * lh));
       ctx.textAlign = 'left';
@@ -1499,6 +1654,11 @@ function render(hl = true) {
       ctx.save(); ctx.setLineDash([14, 8]); ctx.lineWidth = 4; ctx.strokeStyle = '#4c8dff';
       ctx.strokeRect(m.x - 10, m.y - 10, m.w + 20, m.h + 20); ctx.restore();
     }
+    if (p.uchop) {                               // puntík, za který se tahá ocásek; průhledný = ocásek není
+      ctx.save(); ctx.globalAlpha = p.uchop.je ? 1 : .6;
+      ctx.beginPath(); ctx.arc(p.uchop.x, p.uchop.y, PUNTIK, 0, Math.PI * 2);
+      ctx.fillStyle = '#4c8dff'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 5; ctx.fill(); ctx.stroke(); ctx.restore();
+    }
   }
   nastavPohled();                                // mohl se změnit vybraný panel, rozvržení nebo místo textu
   if (hl) { updVyrez(rs[act]); ulozPozdeji(); }  // každá změna končí překreslením → tady ji i uložit
@@ -1579,7 +1739,7 @@ window.addEventListener('pagehide', ulozHned);
 
 // Panel uložený starší verzí (jedna bublina rozepsaná přímo v panelu) převede na dnešní tvar
 function prevedPanel(u) {
-  if (u.bubliny) return u;
+  if (u.bubliny) return { ...u, bubliny: u.bubliny.map(b => bublina(b)) };   // doplní vlastnosti, které dřív nebyly
   // rozebere objekt: vyjmenované vlastnosti do proměnných (tsB přejmenuje na ts), všechno ostatní do zbytek
   const { bu: t, tsB: ts, fB: f, bx, by, ...zbytek } = u;
   return { ...zbytek, bubliny: [bublina({ t, ts, f, bx, by })], vyb: 0 };
