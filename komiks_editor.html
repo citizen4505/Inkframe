@@ -259,6 +259,7 @@
     <button id="plus" class="sm" aria-label="Přiblížit stránku">+</button>
     <button id="ruka" class="sm" aria-pressed="false" aria-label="Posouvat stránku místo fotky" title="Posouvat stránku místo fotky">✋</button>
     <button id="lupa" class="sm">Přiblížit panel</button>
+    <button id="sdilet">Sdílet</button>
     <button id="dl">Stáhnout PNG</button>
   </div>
   <small id="hint">Klik na panel = výběr. Ve vybraném panelu: tažení posouvá fotku nebo bublinu, kolečko přibližuje, klik na text ho upraví. Ctrl + kolečko přibližuje celou stránku.</small>
@@ -923,20 +924,74 @@ function posunPanel(o) {
 $('prev').addEventListener('click', () => posunPanel(-1));
 $('next').addEventListener('click', () => posunPanel(1));
 
-// Stažení PNG (bez zvýraznění vybraného panelu)
-$('dl').addEventListener('click', () => {
+// ===== Export: uložení a sdílení =====
+// V aplikaci pro Android je k dispozici plugin Obrazek (soubor ObrazekPlugin.kt), v prohlížeči ne → null.
+// a?.b = když je a null nebo undefined, výsledek je undefined místo chyby
+const android = window.Capacitor?.Plugins?.Obrazek || null;
+
+// Hotová stránka jako PNG, bez zvýraznění vybraného panelu
+async function vyrobPng() {
   rychly = -1;                                   // do souboru vždy plná kvalita, i těsně po otočení kolečka
   render(false);
-  cv.toBlob(b => {
-    if (b) {                                     // toBlob může výjimečně vrátit null
-      const url = URL.createObjectURL(b);
-      const a = document.createElement('a');
-      a.href = url; a.download = `komiks-stranka-${W}x${H}.png`; a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);   // uvolnit až po spuštění stahování
-    }
-    render(true);
-  });
+  const slibPng = new Promise(ok => cv.toBlob(ok, 'image/png'));   // toBlob si obsah plátna převezme hned
+  render(true);
+  const b = await slibPng;
+  if (!b) throw new Error('obrázek se nepodařilo vytvořit');       // toBlob může výjimečně vrátit null
+  return b;
+}
+// Název s datem a časem, aby se soubory nepřepisovaly: InkFrame_20261229_132005
+function nazevSouboru() {
+  const d = new Date(), dve = n => String(n).padStart(2, '0');     // 5 → "05"
+  return `InkFrame_${d.getFullYear()}${dve(d.getMonth() + 1)}${dve(d.getDate())}_${dve(d.getHours())}${dve(d.getMinutes())}${dve(d.getSeconds())}`;
+}
+// Do Kotlinu projde jen text → bajty se zapíšou v base64; readAsDataURL vrátí "data:image/png;base64,XXXX"
+const naText = blob => new Promise((ok, ne) => {
+  const c = new FileReader();
+  c.onload = () => ok(c.result.split(',')[1]);
+  c.onerror = () => ne(c.error);
+  c.readAsDataURL(blob);
 });
+function stahni(blob, nazev) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = nazev + '.png'; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);   // uvolnit až po spuštění stahování
+}
+async function ulozObrazek(b, nazev) {
+  if (!android) { stahni(b, nazev); return ''; }
+  await android.ulozit({ data: await naText(b), nazev });
+  return 'Uloženo do galerie, album InkFrame';
+}
+async function sdilej(b, nazev) {
+  if (android) { await android.sdilet({ data: await naText(b), nazev }); return ''; }
+  const soubor = new File([b], nazev + '.png', { type: 'image/png' });
+  if (!navigator.canShare?.({ files: [soubor] })) {   // prohlížeč soubory sdílet neumí
+    stahni(b, nazev);
+    return 'Sdílení tu nefunguje, obrázek se stáhl';
+  }
+  try { await navigator.share({ files: [soubor] }); }
+  catch (e) { if (e.name !== 'AbortError') throw e; }   // AbortError = uživatel nabídku zavřel
+  return '';
+}
+// Společný průběh obou tlačítek: vypnout je, provést akci, napsat výsledek
+async function exportuj(akce) {
+  const tlacitka = [$('dl'), $('sdilet')];
+  tlacitka.forEach(t => t.disabled = true);      // druhé klepnutí by uložilo obrázek dvakrát
+  try {
+    $('info').textContent = await akce(await vyrobPng(), nazevSouboru()) || `Výstup ${W}×${H} px`;
+  } catch (e) {
+    $('info').textContent = 'Nepovedlo se: ' + (e?.message || 'neznámá chyba');
+  } finally {
+    tlacitka.forEach(t => t.disabled = false);
+  }
+}
+$('dl').addEventListener('click', () => exportuj(ulozObrazek));
+$('sdilet').addEventListener('click', () => exportuj(sdilej));
+if (android) {
+  $('dl').textContent = 'Uložit';
+  // Android 8 a 9 do galerie bez zvláštního oprávnění neuloží → nechat jen sdílení
+  android.moznosti().then(m => $('dl').hidden = !m.galerie).catch(e => console.warn('Plugin:', e));
+}
 
 // ===== Zpracování fotek =====
 // Spočítá, kam a jak velkou fotku nakreslit, aby zakryla celou plochu w×h. Vrací x, y (levý horní roh,

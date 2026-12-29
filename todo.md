@@ -25,7 +25,7 @@ Soubor: `komiks_editor.html`
   - Bublinu přetáhnout prstem.
   - Text upravit klepnutím přímo v panelu.
   - Vyzkoušeno na telefonu, včetně tlačítka „Přiblížit panel“.
-  - Doplněno: volné přiblížení a posun celé stránky (dva prsty mimo vybranou fotku, tlačítka − a +, ruka ✋). Na telefonu zatím nevyzkoušené.
+  - Doplněno: volné přiblížení a posun celé stránky (dva prsty mimo vybranou fotku, tlačítka − a +, ruka ✋). Vyzkoušeno na telefonu.
   - Hotovo, když: na telefonu jde komiks upravit přímo v náhledu.
 
 - [ ] **5. Projekty s více stránkami** (navazuje na úkol 2)
@@ -43,9 +43,10 @@ Soubor: `komiks_editor.html`
   - Vlastní text sprejového nápisu místo pevného „GLITCH“.
   - Hotovo, když: v panelu může být několik různých bublin a každá jde upravit zvlášť.
 
-- [ ] **7. Sdílení jedním kliknutím**
+- [x] **7. Sdílení jedním kliknutím**
   - Návrh: Web Share API (`navigator.share`), které otevře nabídku sdílení v telefonu. Potřebuje web s HTTPS.
   - Kde sdílení není podporované, nabídnout stažení PNG.
+  - Stav: naprogramováno (v aplikaci přes Kotlin, v prohlížeči Web Share API) a vyzkoušeno na telefonu.
   - Hotovo, když: tlačítko Sdílet předá hotový obrázek jiné aplikaci, třeba Instagramu.
 
 - [ ] **8. Chytré funkce**
@@ -74,6 +75,7 @@ Postup: Capacitor (zabalí současný editor do aplikace) a části pro Android 
 - [ ] **B. První vlastní Kotlin**
   - Uložení obrázku do galerie.
   - Tlačítko Sdílet (úkol 7; v aplikaci přes Kotlin místo Web Share API).
+  - Stav: `ObrazekPlugin.kt` je hotový a vyzkoušený na telefonu, zbývá projít kód. Do galerie se ukládá od Androidu 10, na starších je jen Sdílet.
   - Hotovo, když: obojí funguje na telefonu a rozumím kódu, který to dělá.
 
 - [ ] **C. Dotažení aplikace**

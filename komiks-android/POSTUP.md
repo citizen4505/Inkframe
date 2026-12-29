@@ -86,7 +86,8 @@ Když Android Studio nabídne povýšení AGP nebo Gradle, odmítni ho. Verze js
 | Soubor v `android/` | K čemu je |
 |---|---|
 | `app/src/main/AndroidManifest.xml` | Popis aplikace pro systém: obrazovky, ikona, oprávnění |
-| `app/src/main/java/…/MainActivity.java` | Kód hlavní obrazovky |
+| `app/src/main/java/…/MainActivity.kt` | Kód hlavní obrazovky |
+| `app/src/main/java/…/ObrazekPlugin.kt` | Ukládání do galerie a sdílení |
 | `app/build.gradle` | Jak aplikaci přeložit, její ID a číslo verze |
 | `variables.gradle` | Verze Androidu a knihoven |
 | `app/src/main/res/` | Ikony, texty, barvy |
@@ -94,35 +95,35 @@ Když Android Studio nabídne povýšení AGP nebo Gradle, odmítni ho. Verze js
 Ve `variables.gradle` je `minSdkVersion = 26` nejstarší podporovaný Android (8.0) a `targetSdkVersion = 37`
 verze, pro kterou je aplikace dělaná. Google Play dnes u nových aplikací vyžaduje aspoň 36.
 
-### MainActivity po řádcích
+### Jak čteme Kotlin
 
-Soubor vygeneroval Capacitor v Javě. Ve kroku B ho můžeme převést na Kotlin.
+Oba soubory jsou okomentované řádek po řádku. Složka se jmenuje `java`, ale soubory `.kt` do ní patří taky
+a Android Gradle Plugin 9 je překládá sám, bez dalšího nastavení. Pár věcí proti C++ a Pythonu:
 
-```java
-package cz.kirill.inkframe;                            // jmenný prostor, jako namespace v C++
-
-import android.os.Bundle;                              // import = zpřístupní třídu z jiného balíku
-import androidx.activity.EdgeToEdge;
-import com.getcapacitor.BridgeActivity;
-
-// extends = dědičnost, v C++ ": public BridgeActivity".
-// BridgeActivity je hotová obrazovka Capacitoru: vytvoří WebView a načte do něj index.html.
-public class MainActivity extends BridgeActivity {
-
-    @Override                                          // přepisuje metodu předka, jako override v C++
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);            // napřed původní metoda, v C++ BridgeActivity::onCreate(…)
-        EdgeToEdge.enable(this);                       // kreslit i pod stavový řádek
-    }
-}
-```
+| Kotlin | Význam | Podobné |
+|---|---|---|
+| `val x = 5` / `var x = 5` | nejde / jde znovu přiřadit | `const auto` / `auto` v C++ |
+| `class A : B()` | dědičnost | `class A : public B` v C++ |
+| `override fun f(x: Int): String` | přepsaná metoda, typ se píše za jméno | `def f(x: int) -> str` v Pythonu |
+| `String?` | text nebo `null`; bez `?` null být nesmí | `std::optional` v C++ |
+| `a?.b()` | zavolej, jen když `a` není null | |
+| `a ?: b` | `a`, a když je null, tak `b` | |
+| `soubor.use { … }` | po skončení vždy zavře | `with open(…)` v Pythonu |
 
 `main()` tu není. Když klepneš na ikonu, Android sám vytvoří objekt `MainActivity` a zavolá `onCreate`.
 
+### Cesta obrázku z editoru do galerie
+
+1. Klepneš na **Uložit**. V `komiks_editor.html` funkce `exportuj` vyrobí PNG a `naText` ho převede na text (base64).
+2. `android.ulozit({ data, nazev })` předá text přes Capacitor do Kotlinu.
+3. `ObrazekPlugin.ulozit` z textu udělá zase bajty a přes MediaStore je zapíše do Obrázky/InkFrame.
+4. `call.resolve()` splní Promise v JavaScriptu a editor napíše „Uloženo do galerie“.
+
+**Sdílet** jde stejně, jen se PNG zapíše do dočasné složky aplikace a systém dostane `Intent` s adresou souboru.
+Do galerie se ukládá od Androidu 10. Na Androidu 8 a 9 by bylo potřeba zvláštní oprávnění, proto je tam jen Sdílet.
+
 ## 6. Co ještě není hotové
 
-- **Stáhnout PNG v aplikaci nejspíš nebude fungovat.** WebView neumí samo stahovat z `blob:` adres.
-  Ukládání do galerie a sdílení je krok B, první vlastní Kotlin.
 - **ID aplikace je `cz.kirill.inkframe`.** Po zveřejnění na Google Play ho už nejde změnit. Pokud sis dřív nainstaloval
   verzi s dočasným ID `cz.docasne.komikseditor`, bere ji Android jako jinou aplikaci: zůstane v telefonu vedle nové
   (můžeš ji odinstalovat) a komiks rozdělaný v ní se do InkFrame nepřenese.
