@@ -7,6 +7,13 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// ----- Podpis vydané aplikace -----
+// Android nainstaluje jen podepsané APK a aktualizaci přijme, jen když má stejný podpis jako předchozí verze.
+// Klíč ani heslo tu být nesmí, soubor je na GitHubu. Přijdou z proměnných prostředí, které nastaví
+// .github/workflows/vydani.yml. System.getenv je totéž co getenv() v C nebo os.environ.get() v Pythonu.
+// (Tenhle soubor je v jazyce Groovy: "def" je proměnná bez uvedení typu, jako auto v C++.)
+def cestaKeKlici = System.getenv('PODPIS_SOUBOR')      // na tvém počítači není nastavená, takže null
+
 android {
     namespace = "cz.kirill.inkframe"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -22,8 +29,22 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        // Blok { … } nastavuje vlastnosti jednoho objektu, tady podpisu pojmenovaného "vydani"
+        vydani {
+            if (cestaKeKlici) {                        // null se bere jako false, stejně jako v Pythonu
+                storeFile = file(cestaKeKlici)         // soubor s klíči (keystore); může jich obsahovat víc
+                storePassword = System.getenv('PODPIS_HESLO')
+                keyAlias = System.getenv('PODPIS_ALIAS')       // jméno klíče uvnitř souboru
+                keyPassword = System.getenv('PODPIS_HESLO')    // klíč i soubor mají stejné heslo
+            }
+        }
+    }
     buildTypes {
+        // "debug" tu chybí: Android Studio ho při Run podepisuje samo klíčem ~/.android/debug.keystore
         release {
+            // Bez klíče zůstane APK nepodepsané: přeložit půjde, nainstalovat ne
+            if (cestaKeKlici) signingConfig = signingConfigs.vydani
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
