@@ -1,17 +1,17 @@
 # InkFrame jako aplikace pro Android
 
-Návod vede od rozbalení archivu po běžící aplikaci na tvém telefonu (Linux).
+Návod vede od stažení projektu z GitHubu po běžící aplikaci na tvém telefonu (Linux).
 
-## Co je v archivu
+## Co je v repozitáři
 
 ```
-inkframe/
+Inkframe/
 ├── komiks_editor.html          ← editor; upravuj JEN tenhle soubor
 └── komiks-android/
     ├── POSTUP.md               ← tento návod
     ├── package.json            ← seznam použitých balíčků a vlastní příkaz "priprav"
     ├── capacitor.config.json   ← název aplikace, ID a složka s webem
-    ├── www/index.html          ← kopie editoru, přepisuje se automaticky
+    ├── www/index.html          ← kopie editoru, vytvoří ji až `npm run priprav`
     └── android/                ← projekt pro Android Studio
 ```
 
@@ -27,14 +27,22 @@ Internet nepotřebuje.
    Javu zvlášť neinstaluj, je součástí Android Studia.
 2. **Node.js 24 nebo novější** z <https://nodejs.org/en/download>. Pohání nástroje Capacitoru, do telefonu se nedostane.
    Verzi vypíše `node --version`. V repozitáři distribuce bývá starší.
+3. **Git**, který stahuje projekt a hlídá jeho verze. Na Ubuntu a Debianu: `sudo apt-get install git`.
 
 ## 2. Příprava projektu
 
 ```bash
-cd inkframe/komiks-android   # vstoupit do složky projektu
+git clone https://github.com/citizen4505/Inkframe.git   # stáhne projekt i s historií do nové složky Inkframe
+cd Inkframe/komiks-android # vstoupit do složky projektu (Linux rozlišuje velká a malá písmena)
 npm ci                     # stáhne balíčky přesně ve verzích z package-lock.json (něco jako pip install -r)
 npm run priprav            # zkopíruje editor do www/ a odtud do projektu android/
 ```
+
+Repozitář je soukromý, takže se Git může zeptat na přihlášení. Místo hesla chce osobní přístupový token
+(GitHub → Settings → Developer settings → Personal access tokens), heslo k účtu nepřijme.
+
+`git clone` spusť jen poprvé. Novější verzi pak stáhneš příkazem `git pull` ve složce `Inkframe`
+a po něm znovu spustíš `npm run priprav`.
 
 `npm ci` stačí jednou. `npm run priprav` spusť **po každé změně** `komiks_editor.html`, jinak v telefonu
 poběží stará verze. Co dělá, vidíš v `package.json` (`&&` = další příkaz jen když předchozí uspěl):
@@ -64,7 +72,7 @@ Od Androidu 11 to jde i přes Wi-Fi: v Android Studiu Device Manager → Pair De
 
 ## 4. Spuštění
 
-1. V Android Studiu zvol **Open** a vyber složku `inkframe/komiks-android/android` (ne tu nad ní).
+1. V Android Studiu zvol **Open** a vyber složku `Inkframe/komiks-android/android` (ne tu nad ní).
 2. Počkej, až dole doběhne **Gradle sync**. Gradle je překladový systém, obdoba make/CMake.
    Poprvé stahuje hodně dat a trvá to.
 3. Nahoře vyber svůj telefon a klikni na zelený trojúhelník **Run**.
