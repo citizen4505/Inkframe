@@ -95,7 +95,7 @@ Když Android Studio nabídne povýšení AGP nebo Gradle, odmítni ho. Verze js
 | `app/src/main/res/drawable/ic_launcher_*.xml` | Ikona aplikace: popředí a pozadí zvlášť, telefon je složí a ořízne |
 
 Ve `variables.gradle` je `minSdkVersion = 26` nejstarší podporovaný Android (8.0) a `targetSdkVersion = 37`
-verze, pro kterou je aplikace dělaná. Google Play dnes u nových aplikací vyžaduje aspoň 36.
+verze, pro kterou je aplikace dělaná.
 
 ### Jak čteme Kotlin
 
@@ -126,7 +126,7 @@ Do galerie se ukládá od Androidu 10. Na Androidu 8 a 9 by bylo potřeba zvlá�
 
 ## 6. Co ještě není hotové
 
-- **ID aplikace je `cz.kirill.inkframe`.** Po zveřejnění na Google Play ho už nejde změnit. Pokud sis dřív nainstaloval
-  verzi s dočasným ID `cz.docasne.komikseditor`, bere ji Android jako jinou aplikaci: zůstane v telefonu vedle nové
+- **ID aplikace je `cz.kirill.inkframe`.** Neměň ho: aplikaci s jiným ID bere Android jako jinou. Pokud sis dřív nainstaloval
+  verzi s dočasným ID `cz.docasne.komikseditor`, platí to i pro ni: zůstane v telefonu vedle nové
   (můžeš ji odinstalovat) a komiks rozdělaný v ní se do InkFrame nepřenese.
 - Komiks rozdělaný v prohlížeči na počítači se v aplikaci neobjeví, každá má vlastní úložiště.
