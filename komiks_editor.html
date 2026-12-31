@@ -86,7 +86,7 @@
          outline:2px solid var(--acc);outline-offset:1px}
 
   /* Náhled: zmenší se tak, aby se vešel na šířku i na výšku okna, poměr stran zůstane */
-  canvas{display:block;max-width:100%;max-height:calc(100vh - 150px);width:auto;height:auto;
+  canvas{display:block;max-width:100%;max-height:calc(100vh - 195px);width:auto;height:auto;
          box-shadow:0 4px 24px rgba(0,0,0,.55);cursor:pointer}
   /* Okno, kterým se na stránku díváme. Při přiblížení panelu ořízne, co z něj přečnívá */
   #okno{position:relative;width:100%}
@@ -96,6 +96,21 @@
   .akce{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
   .akce button{padding-left:12px;padding-right:12px}
   .akce button:disabled{opacity:.35;cursor:default}
+  .akce span{align-self:center;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+  /* Pás stránek: jedna řada náhledů, která se posouvá do strany (prstem i kolečkem) */
+  #strany{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px}
+  #strany button{flex:none;width:68px;padding:4px;background:var(--field);color:var(--muted);border:2px solid var(--line);font-size:12px}
+  #strany button[aria-current=page]{border-color:var(--acc);color:var(--txt)}   /* právě otevřená stránka */
+  #strany img,#komiksy img{display:block;width:100%;height:68px;object-fit:contain}   /* contain = celý obrázek, bez ořezu */
+  .nav button{padding-left:10px;padding-right:10px}
+  .nav.obal{flex-wrap:wrap}
+  button:disabled{opacity:.35;cursor:default}
+  /* Seznam komiksů: náhled | název a údaje | tlačítka */
+  #komiksy{list-style:none;margin:10px 0 0;padding:0}
+  #komiksy li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:4px 10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+  #komiksy img{grid-row:span 2}
+  #komiksy b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+  #komiksy small{text-align:left}
   .akce button[aria-pressed=true]{background:var(--acc);color:#fff}   /* zapnutý přepínač */
   /* Pole pro úpravu textu přímo v náhledu; polohu počítá umistiEditor(). Písmo aspoň 16 px, jinak iPhone stránku přiblíží */
   #edt{position:absolute;z-index:6;resize:none;font-size:16px;border:2px solid var(--acc);
@@ -120,6 +135,30 @@
 <div class="app">
 <div id="ctl">
   <h1>InkFrame</h1>
+
+  <details open>
+    <summary>Komiks</summary>
+    <label for="nazev">Název</label>
+    <input id="nazev" maxlength="60" placeholder="Komiks bez názvu">
+    <label id="stranyL">Stránky (klepnutím otevřeš)</label>
+    <div id="strany" role="group" aria-labelledby="stranyL"></div>   <!-- náhledy doplní ukazStrany() -->
+    <div class="nav obal">
+      <button id="sPlus" class="sm">+ Stránka</button>
+      <button id="sVlevo" class="sm" aria-label="Posunout stránku dopředu" title="Posunout stránku dopředu">⇤</button>
+      <button id="sVpravo" class="sm" aria-label="Posunout stránku dozadu" title="Posunout stránku dozadu">⇥</button>
+      <button id="sMinus" class="sm">Smazat stránku</button>
+    </div>
+    <div class="nav obal" style="margin-top:12px">
+      <button id="pdf">Stáhnout PDF</button>
+      <button id="pdfSdilet">Sdílet PDF</button>
+    </div>
+  </details>
+
+  <details id="mojeKomiksy">
+    <summary>Moje komiksy</summary>
+    <button id="novyK" class="sm wide">+ Nový komiks</button>
+    <ul id="komiksy"></ul>   <!-- řádky doplní vypisKomiksy() -->
+  </details>
 
   <details open>
     <summary>Stránka</summary>
@@ -276,6 +315,13 @@
   <div id="okno">
     <canvas id="cv" width="1080" height="1350"></canvas>
     <textarea id="edt" hidden aria-label="Úprava textu v panelu"></textarea>
+  </div>
+  <div class="akce">
+    <button id="zpetB" class="sm" aria-label="Krok zpět" title="Krok zpět (Ctrl+Z)">↶</button>
+    <button id="vpredB" class="sm" aria-label="Krok vpřed" title="Krok vpřed (Ctrl+Shift+Z)">↷</button>
+    <button id="sPrev" class="sm" aria-label="Předchozí stránka">◀</button>
+    <span id="sInfo">1 / 1</span>
+    <button id="sNext" class="sm" aria-label="Další stránka">▶</button>
   </div>
   <div class="akce">
     <button id="minus" class="sm" aria-label="Oddálit stránku">−</button>
@@ -527,7 +573,7 @@ const hash = (x, y) => {
 };
 
 // Stav panelů: fotka, zpracovaná fotka, texty, poloha bubliny (v podílech panelu)
-// blob = původní soubor fotky (Blob = balík bajtů, k uložení), fotka = jeho klíč v databázi
+// fotka = klíč původního souboru fotky; samotný soubor je v mapě bloby a v databázi
 // fz/fx/fy = výřez: přiblížení v % (100 = fotka panel právě zakryje) a posun 0..100 % (50 = střed)
 const panels = [];
 // ti/ca = titulek a popisek; tsT/tsC = velikosti v %; fT/fC = písmo ('' = výchozí podle stylu)
@@ -540,10 +586,14 @@ const panels = [];
 const bublina = zmeny => ({ t: '', ts: 100, f: '', bx: .35, by: .3, druh: '', oc: '', ox: 0, oy: 0, uhel: -10, ...zmeny });
 const jeZvuk = b => b.druh === 'zvuk';
 // Panel má v seznamu vždy aspoň jednu bublinu; prázdná se nekreslí
-const P = i => panels[i] || (panels[i] = {
-  img: null, styled: null, blob: null, fotka: '', fz: 100, fx: 50, fy: 50,
+// Kulaté závorky kolem { … }: bez nich by šipková funkce brala složené závorky jako své tělo, ne jako objekt
+const novyPanel = () => ({
+  img: null, styled: null, fotka: '', fz: 100, fx: 50, fy: 50,
   ti: '', ca: '', tsT: 100, tsC: 100, fT: '', fC: '', bubliny: [bublina()], vyb: 0
 });
+const P = i => panels[i] || (panels[i] = novyPanel());
+// Klíč fotky → Blob (balík bajtů = původní soubor). Drží i fotky, které už na stránce nejsou, kvůli kroku zpět.
+const bloby = new Map();
 const TXT = ['ti', 'ca', 'tsT', 'tsC', 'fT', 'fC'];   // id prvku formuláře = název vlastnosti panelu
 const BUB = { bu: 't', tsB: 'ts', fB: 'f', druh: 'druh', oc: 'oc', uhel: 'uhel' };   // id prvku formuláře → vlastnost vybrané bubliny
 const VYREZ = ['fz', 'fx', 'fy'];                // totéž pro výřez fotky
@@ -622,7 +672,8 @@ const novyKlic = () => Date.now().toString(36) + '-' + Math.random().toString(36
 
 // Načtení více fotek: první do vybraného panelu, další do následujících
 // Chybný soubor nezastaví ostatní; paměť se uvolní; uživatel se dozví, co se nenačetlo
-$('f').addEventListener('change', async e => {
+// zaSebou: než se fotky načtou, nejde přepnout stránku, jinak by skončily na jiné, než kam patří
+$('f').addEventListener('change', e => zaSebou(async () => {
   const n = rects().length;                      // kolik panelů má aktuální rozvržení
   const files = [...e.target.files];             // ... (spread) převede FileList na pole
   const prvni = act;                             // výběr se může během čekání změnit, proto si ho zapamatovat
@@ -632,8 +683,10 @@ $('f').addEventListener('change', async e => {
       // arrayBuffer() přečte bajty souboru: do databáze půjde vlastní kopie, ne odkaz na soubor
       const blob = new Blob([await files[i].arrayBuffer()], { type: files[i].type });
       const img = await dekoduj(blob);           // await = počkej na dekódování
+      const fotka = novyKlic();
+      bloby.set(fotka, blob);
       // Object.assign přepíše v panelu jen vyjmenované vlastnosti; nová fotka začíná výchozím výřezem
-      Object.assign(P(prvni + i), { img, blob, fotka: novyKlic(), styled: null, fz: 100, fx: 50, fy: 50 });
+      Object.assign(P(prvni + i), { img, fotka, styled: null, fz: 100, fx: 50, fy: 50 });
     } catch {
       chyby.push(files[i].name);                 // chyba nezastaví smyčku, jen se zapíše
     }
@@ -647,7 +700,7 @@ $('f').addEventListener('change', async e => {
   e.target.value = '';                           // vynulovat: stejný soubor půjde vybrat znovu
   loadUI();                                      // posuvníky výřezu podle nové fotky
   render();
-});
+}).catch(ohlas));
 
 // ===== Ovládací prvky =====
 // Všechny posuvníky průběžně ukazují svou hodnotu
@@ -1117,9 +1170,9 @@ async function vyrobPng() {
   return b;
 }
 // Název s datem a časem, aby se soubory nepřepisovaly: InkFrame_20261229_132005
-function nazevSouboru() {
+function nazevSouboru(zaklad = 'InkFrame') {
   const d = new Date(), dve = n => String(n).padStart(2, '0');     // 5 → "05"
-  return `InkFrame_${d.getFullYear()}${dve(d.getMonth() + 1)}${dve(d.getDate())}_${dve(d.getHours())}${dve(d.getMinutes())}${dve(d.getSeconds())}`;
+  return `${zaklad}_${d.getFullYear()}${dve(d.getMonth() + 1)}${dve(d.getDate())}_${dve(d.getHours())}${dve(d.getMinutes())}${dve(d.getSeconds())}`;
 }
 // Do Kotlinu projde jen text → bajty se zapíšou v base64; readAsDataURL vrátí "data:image/png;base64,XXXX"
 const naText = blob => new Promise((ok, ne) => {
@@ -1128,10 +1181,12 @@ const naText = blob => new Promise((ok, ne) => {
   c.onerror = () => ne(c.error);
   c.readAsDataURL(blob);
 });
+// Přípona podle druhu souboru, který si Blob nese s sebou
+const sPriponou = (blob, nazev) => nazev + (blob.type === 'application/pdf' ? '.pdf' : '.png');
 function stahni(blob, nazev) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url; a.download = nazev + '.png'; a.click();
+  a.href = url; a.download = sPriponou(blob, nazev); a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);   // uvolnit až po spuštění stahování
 }
 async function ulozObrazek(b, nazev) {
@@ -1140,22 +1195,30 @@ async function ulozObrazek(b, nazev) {
   return 'Uloženo do galerie, album InkFrame';
 }
 async function sdilej(b, nazev) {
-  if (android) { await android.sdilet({ data: await naText(b), nazev }); return ''; }
-  const soubor = new File([b], nazev + '.png', { type: 'image/png' });
+  if (android) {
+    if (b.type === 'application/pdf') { await posliPdf(b, nazev); await android.sdiletPdf({ nazev }); }
+    else await android.sdilet({ data: await naText(b), nazev });
+    return '';
+  }
+  const soubor = new File([b], sPriponou(b, nazev), { type: b.type });
   if (!navigator.canShare?.({ files: [soubor] })) {   // prohlížeč soubory sdílet neumí
     stahni(b, nazev);
-    return 'Sdílení tu nefunguje, obrázek se stáhl';
+    return 'Sdílení tu nefunguje, soubor se stáhl';
   }
   try { await navigator.share({ files: [soubor] }); }
-  catch (e) { if (e.name !== 'AbortError') throw e; }   // AbortError = uživatel nabídku zavřel
+  catch (e) {
+    // NotAllowedError: sdílení smí začít jen krátce po klepnutí, a výroba dlouhého PDF mohla trvat déle
+    if (e.name === 'NotAllowedError') { stahni(b, nazev); return 'Nabídku sdílení prohlížeč nepovolil, soubor se stáhl'; }
+    if (e.name !== 'AbortError') throw e;        // AbortError = uživatel nabídku zavřel
+  }
   return '';
 }
-// Společný průběh obou tlačítek: vypnout je, provést akci, napsat výsledek
-async function exportuj(akce) {
-  const tlacitka = [$('dl'), $('sdilet')];
+// Společný průběh všech exportních tlačítek: vypnout je, vyrobit soubor, provést akci, napsat výsledek
+async function exportuj(akce, vyrob = vyrobPng, zaklad = undefined) {   // undefined → nazevSouboru použije svou výchozí hodnotu
+  const tlacitka = [$('dl'), $('sdilet'), $('pdf'), $('pdfSdilet')];
   tlacitka.forEach(t => t.disabled = true);      // druhé klepnutí by uložilo obrázek dvakrát
   try {
-    $('info').textContent = await akce(await vyrobPng(), nazevSouboru()) || `Výstup ${W}×${H} px`;
+    $('info').textContent = await akce(await vyrob(), nazevSouboru(zaklad)) || `Výstup ${W}×${H} px`;
   } catch (e) {
     $('info').textContent = 'Nepovedlo se: ' + (e?.message || 'neznámá chyba');
   } finally {
@@ -1167,8 +1230,99 @@ $('sdilet').addEventListener('click', () => exportuj(sdilej));
 if (android) {
   $('dl').textContent = 'Uložit';
   // Android 8 a 9 do galerie bez zvláštního oprávnění neuloží → nechat jen sdílení
-  android.moznosti().then(m => $('dl').hidden = !m.galerie).catch(e => console.warn('Plugin:', e));
+  $('pdf').textContent = 'Uložit PDF';
+  android.moznosti().then(m => $('dl').hidden = $('pdf').hidden = !m.galerie).catch(e => console.warn('Plugin:', e));
 }
+
+// ===== Export celého komiksu do PDF =====
+// Projde všechny stránky, každou nakreslí v plné kvalitě a uloží jako JPEG. PNG by PDF dát neuměl přímo
+// a soubor by byl několikrát větší.
+async function vyrobPdf() {
+  let pdf, spatne = 0;
+  await zaSebou(async () => {
+    zaznamenej();
+    const puvodni = komiks.strana, n = komiks.stranky.length, obrazky = [];
+    try {
+      for (let i = 0; i < n; i++) {
+        spatne += await ukazStranu(i);           // kreslí se vždy stránka načtená v editoru → postupně načíst každou
+        $('info').textContent = `Vyrábím PDF: stránka ${i + 1} z ${n}`;
+        render(false);
+        const b = await new Promise(ok => cv.toBlob(ok, 'image/jpeg', 0.95));   // 0.95 = kvalita 0..1
+        if (!b) throw new Error('stránku se nepodařilo převést na obrázek');
+        obrazky.push({ data: new Uint8Array(await b.arrayBuffer()), w: W, h: H });   // Uint8Array = pole bajtů
+      }
+    } finally {
+      await ukazStranu(puvodni);                 // vrátit se, kde uživatel byl, i když se export nepovedl
+    }
+    pdf = slozPdf(obrazky, komiks.nazev);
+  });
+  // chybějící fotku nezamlčet: PDF by jinak vypadalo hotové
+  if (spatne) throw new Error(`v komiksu chybí fotky (${spatne}), PDF by nebylo úplné`);
+  return pdf;
+}
+// Složí PDF ručně, bez knihovny. PDF je seznam očíslovaných objektů ("5 0 obj … endobj"), které na sebe
+// odkazují zápisem "5 0 R" (něco jako ukazatele), a na konci tabulka xref: na kterém bajtu který objekt začíná.
+// Objekty: 1 = kořen dokumentu, 2 = seznam stránek, 3 = informace; pak pro každou stránku trojice
+// stránka + její kreslicí příkazy + obrázek.
+function slozPdf(obrazky, nazev) {
+  const kody = new TextEncoder();                // text → bajty v UTF-8
+  const casti = [], zacatky = [];                // kusy souboru a pozice jednotlivých objektů
+  let delka = 0;
+  const pis = x => {
+    const bajty = typeof x === 'string' ? kody.encode(x) : x;
+    casti.push(bajty); delka += bajty.length;
+  };
+  // ...obsah = libovolný počet parametrů, uvnitř funkce jsou v poli (jako *args v Pythonu)
+  const objekt = (cislo, ...obsah) => {
+    zacatky[cislo] = delka;
+    pis(`${cislo} 0 obj\n`); obsah.forEach(pis); pis('\nendobj\n');
+  };
+  // Text v PDF s češtinou: UTF-16 zapsaný šestnáctkově, FEFF na začátku říká, že jde o UTF-16
+  const hexText = t => '<FEFF' + Array.from({ length: t.length }, (_, i) => t.charCodeAt(i).toString(16).padStart(4, '0')).join('') + '>';
+
+  pis('%PDF-1.4\n');
+  pis(new Uint8Array([37, 226, 227, 207, 211, 10]));   // "%" a bajty nad 127: znamení, že soubor není čistý text
+  const cislo = i => 4 + 3 * i;                  // číslo objektu i-té stránky
+  objekt(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  objekt(2, `<< /Type /Pages /Count ${obrazky.length} /Kids [${obrazky.map((_, i) => cislo(i) + ' 0 R').join(' ')}] >>`);
+  objekt(3, `<< /Title ${hexText(nazev || 'InkFrame')} /Producer (InkFrame) >>`);
+  obrazky.forEach(({ data, w, h }, i) => {
+    const c = cislo(i);
+    // PDF měří v bodech, 72 na palec. Při 150 pixelech na palec vyjde stránka 1240×1754 přesně jako A4.
+    const sirka = (w * 72 / 150).toFixed(2), vyska = (h * 72 / 150).toFixed(2);
+    // cm = zvětšit jednotkový čtverec na celou stránku, Do = nakreslit do něj obrázek, q/Q = jako save/restore na plátně
+    const prikazy = `q ${sirka} 0 0 ${vyska} 0 0 cm /Obr Do Q`;
+    objekt(c, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${sirka} ${vyska}] /Resources << /XObject << /Obr ${c + 2} 0 R >> >> /Contents ${c + 1} 0 R >>`);
+    objekt(c + 1, `<< /Length ${prikazy.length} >>\nstream\n${prikazy}\nendstream`);
+    // DCTDecode = data jsou JPEG, PDF je umí použít tak, jak jsou
+    objekt(c + 2, `<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${data.length} >>\nstream\n`, data, '\nendstream');
+  });
+  const xref = delka, pocet = zacatky.length;
+  // každý řádek tabulky musí mít přesně 20 bajtů: pozice na 10 číslic, mezera, "00000 n", mezera a konec řádku
+  pis(`xref\n0 ${pocet}\n0000000000 65535 f \n`);
+  for (let i = 1; i < pocet; i++) pis(`${String(zacatky[i]).padStart(10, '0')} 00000 n \n`);
+  pis(`trailer\n<< /Size ${pocet} /Root 1 0 R /Info 3 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(casti, { type: 'application/pdf' });
+}
+// Do Kotlinu jde PDF po kouscích: celý sešit v jediném textu by mohl telefonu dojít na paměť
+async function posliPdf(b, nazev) {
+  const KUS = 1024 * 1024;                       // 1 MB
+  for (let od = 0; od < b.size; od += KUS) {
+    await android.castPdf({ data: await naText(b.slice(od, od + KUS)), nazev, prvni: od === 0 });
+  }
+}
+async function ulozPdf(b, nazev) {
+  if (!android) { stahni(b, nazev); return 'PDF je stažené'; }
+  await posliPdf(b, nazev);
+  await android.ulozitPdf({ nazev });
+  return 'Uloženo do složky Stažené soubory/InkFrame';
+}
+// Název komiksu → název souboru: "Můj příběh" → "Muj_pribeh"
+// normalize('NFD') rozloží "ř" na "r" + samostatný háček a první replace všechny háčky a čárky smaže
+const jmenoPdf = () => komiks.nazev.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'InkFrame';
+$('pdf').addEventListener('click', () => exportuj(ulozPdf, vyrobPdf, jmenoPdf()));
+$('pdfSdilet').addEventListener('click', () => exportuj(sdilej, vyrobPdf, jmenoPdf()));
 
 // ===== Zpracování fotek =====
 // Spočítá, kam a jak velkou fotku nakreslit, aby zakryla celou plochu w×h. Vrací x, y (levý horní roh,
@@ -1719,12 +1873,16 @@ function drawStickers(rs, pal) {
   sprayTag(tag, last.sx + 10 * k, last.sy + 70 * k, v, -0.07, pal.ac2);
 }
 
+const maly = document.createElement('canvas');   // malé plátno mimo stránku, viz render()
 // Vykreslení celé stránky; hl = zvýraznit vybraný panel (jen v náhledu)
 function render(hl = true) {
   const pal = theme(), rs = rects();
   ctx.fillStyle = $('gut').value; ctx.fillRect(0, 0, W, H);   // pozadí = barva okrajů a mezer
   rs.forEach((r, i) => drawPanel(i, r, pal));
   if (pal.wd && $('stk').checked) drawStickers(rs, pal);       // nálepky leží přes panely
+  // Zmenšená kopie pro pás stránek; vzniká tady, dokud na plátně není modré zvýraznění výběru
+  maly.width = 120; maly.height = Math.round(120 * H / W);
+  maly.getContext('2d').drawImage(cv, 0, 0, maly.width, maly.height);
   if (hl && rs.length > 1) {
     ctx.save(); ctx.setLineDash([22, 12]); ctx.lineWidth = 6; ctx.strokeStyle = '#4c8dff';   // zvýraznění výběru v barvě akcentu
     polyPath(rs[act].poly); ctx.stroke(); ctx.restore();
@@ -1745,79 +1903,34 @@ function render(hl = true) {
   if (hl) { updVyrez(rs[act]); ulozPozdeji(); }  // každá změna končí překreslením → tady ji i uložit
 }
 
-// ===== Ukládání rozdělané práce (IndexedDB = databáze přímo v prohlížeči) =====
-// Dva sklady ("object store", něco jako slovník klíč → hodnota v Pythonu):
-//   stav  – pod klíčem 'aktualni' jeden objekt s nastavením a texty (malý, ukládá se často)
-//   fotky – klíč fotky → Blob s původním souborem (velký, zapíše se jen jednou)
+// ===== Komiks a jeho stránky =====
+// Komiks = { id, nazev, upraveno, strana, stranky }. Stránka v seznamu je "popis": obyčejný objekt s hodnotami
+// formuláře a panelů (viz popisStrany). Živá je vždy jen jedna stránka, ta otevřená: drží ji formulář a pole
+// panels. Při přepnutí se živá stránka zapíše do popisu a z jiného popisu se oživí další (ukazStranu).
+// Popisy se nikdy nemění, jen nahrazují novými. Díky tomu je mohou sdílet kroky zpět, aniž by se kopírovaly.
 const FORM = ['fmt', 'lay', 'gut', 'mg', 'gp', 'sk', 'fw', 'sty', 'orig', 'stk', 'tag', 'pal', 'lv', 'ed', 'ht', 'fnt'];
+const PODLE_STYLU = ['pal', 'ed', 'ht', 'fnt'];  // výchozí hodnoty těchto polí určuje applyStyle()
 const PANEL = [...TXT, ...VYREZ, 'bubliny', 'vyb', 'fotka'];   // vlastnosti panelu, které se ukládají
-let db = null;                                  // otevřená databáze; null = neukládá se
-let casovac = 0;                                // číslo naplánovaného uložení; 0 = nic nečeká
+const vychozi = {};                              // ostatní výchozí hodnoty formuláře, vyplní start()
+let komiks = null;                               // otevřený komiks
 
-// IndexedDB hlásí výsledek událostmi. Tahle funkce požadavek zabalí do Promise, aby šlo psát await.
-const slib = pozadavek => new Promise((splnit, odmitnout) => {
-  pozadavek.onsuccess = () => splnit(pozadavek.result);
-  pozadavek.onerror = () => odmitnout(pozadavek.error);
-});
-// Název databáze zůstal z doby, kdy se aplikace jmenovala Komiks Editor. Neměnit: s jiným názvem by
-// prohlížeč založil novou prázdnou databázi a dříve uložený komiks by se nenačetl.
-// Ze stejného důvodu mají styly dál vnitřní hodnoty mp a wd, mění se jen text v nabídce.
-// Otevře databázi verze 1. onupgradeneeded nastane jen poprvé (nebo při vyšší verzi) a založí sklady.
-function otevriDb() {
-  const p = indexedDB.open('komiks-editor', 1);
-  p.onupgradeneeded = () => { p.result.createObjectStore('stav'); p.result.createObjectStore('fotky'); };
-  return slib(p);
-}
+const hodnota = id => $(id).type === 'checkbox' ? $(id).checked : $(id).value;
+const prazdnaStrana = (form = {}) => ({ form, act: 0, panely: [] });
+const novyKomiks = nazev => ({ id: novyKlic(), nazev, upraveno: Date.now(), strana: 0, stranky: [prazdnaStrana()] });
+// Klíče všech fotek, které stránky používají. flatMap = map, který výsledná pole rovnou spojí do jednoho
+const fotkyZ = stranky => stranky.flatMap(s => s.panely).filter(p => p && p.fotka).map(p => p.fotka);
 
-// Naplánuje uložení za půl sekundy; další změna odpočet spustí znovu, takže se nezapisuje při každém písmenu
-function ulozPozdeji() {
-  if (!db) return;
-  clearTimeout(casovac);
-  casovac = setTimeout(uloz, 500);
-}
-// Složí objekt se vším kromě samotných fotek (u panelu je jen klíč fotky)
-function popisStavu() {
-  const form = {};
-  FORM.forEach(id => form[id] = $(id).type === 'checkbox' ? $(id).checked : $(id).value);
-  // z každého panelu jen vyjmenované vlastnosti; Object.fromEntries složí objekt z dvojic [klíč, hodnota]
+// Živá stránka → popis se vším kromě samotných fotek (u panelu je jen klíč fotky)
+function popisStrany() {
+  // Object.fromEntries složí objekt z dvojic [klíč, hodnota], podobně jako dict() v Pythonu
+  const form = Object.fromEntries(FORM.map(id => [id, hodnota(id)]));
   // Array.from projde i vynechaná místa pole (panel, který ještě nevznikl), map by je přeskočil
-  const panely = Array.from(panels, p => p ? Object.fromEntries(PANEL.map(k => [k, p[k]])) : null);
-  return { verze: 2, form, act, panely };        // verze 1 měla v panelu jen jednu bublinu, viz prevedPanel
+  const panely = Array.from(panels, p => p ? {
+    ...Object.fromEntries(PANEL.map(k => [k, p[k]])),
+    bubliny: p.bubliny.map(b => ({ ...b }))      // kopie: objekty jsou odkazy, další úprava bubliny by změnila i popis
+  } : null);
+  return { form, act, panely, nahled: maly.toDataURL('image/jpeg', 0.7) };   // náhled jako text "data:image/jpeg;…"
 }
-// Zapíše stav a fotky v jedné transakci: buď se povede všechno, nebo se nezmění nic
-async function uloz() {
-  clearTimeout(casovac); casovac = 0;
-  try {
-    const t = db.transaction(['stav', 'fotky'], 'readwrite');
-    const hotovo = new Promise((ok, ne) => { t.oncomplete = ok; t.onabort = () => ne(t.error); });
-    t.objectStore('stav').put(popisStavu(), 'aktualni');   // put(hodnota, klíč)
-    // fotky: přidat chybějící, smazat ty, které už žádný panel nepoužívá
-    const sklad = t.objectStore('fotky');
-    const pouzite = panels.filter(p => p && p.blob);
-    const ulozene = await slib(sklad.getAllKeys());
-    pouzite.filter(p => !ulozene.includes(p.fotka)).forEach(p => sklad.put(p.blob, p.fotka));
-    ulozene.filter(k => !pouzite.some(p => p.fotka === k)).forEach(k => sklad.delete(k));
-    await hotovo;
-  } catch (e) {                                  // třeba plný disk (QuotaExceededError)
-    $('info').textContent = 'Práci se nepodařilo uložit: ' + (e ? e.message : 'neznámá chyba');
-  }
-}
-// Stránka mizí (jiná aplikace, zavření, obnovení) → neuložené změny zapsat hned, ne až za půl sekundy.
-// Android může skrytou aplikaci kdykoli ukončit a už nic dalšího nezavolá.
-// Při obnovení stránky už se kód za await nemusí dočkat pokračování, a transakce by se zrušila. Proto jde
-// malý stav napřed ve vlastní transakci a commit() ji uzavře hned, bez čekání. Fotky dopíše uloz().
-function ulozHned() {
-  if (!casovac) return;                          // nic nečeká na uložení
-  try {
-    const t = db.transaction('stav', 'readwrite');
-    t.objectStore('stav').put(popisStavu(), 'aktualni');
-    t.commit();
-  } catch (e) { console.warn('Rychlé uložení:', e); }
-  uloz();
-}
-document.addEventListener('visibilitychange', () => { if (document.hidden) ulozHned(); });
-window.addEventListener('pagehide', ulozHned);
-
 // Panel uložený starší verzí (jedna bublina rozepsaná přímo v panelu) převede na dnešní tvar
 function prevedPanel(u) {
   if (u.bubliny) return { ...u, bubliny: u.bubliny.map(b => bublina(b)) };   // doplní vlastnosti, které dřív nebyly
@@ -1825,60 +1938,432 @@ function prevedPanel(u) {
   const { bu: t, tsB: ts, fB: f, bx, by, ...zbytek } = u;
   return { ...zbytek, bubliny: [bublina({ t, ts, f, bx, by })], vyb: 0 };
 }
-// Načte uloženou práci. Vrací text chyby, nebo '' když je vše v pořádku.
-async function obnov(d) {
-  const t = d.transaction(['stav', 'fotky']);
-  const cteni = [slib(t.objectStore('stav').get('aktualni')), slib(t.objectStore('fotky').getAllKeys()), slib(t.objectStore('fotky').getAll())];
-  const [stav, klice, bloby] = await Promise.all(cteni);   // getAllKeys i getAll vrací stejné pořadí
-  if (!stav) return '';                          // první spuštění, není co obnovit
+// Fotku hledá napřed v paměti, pak v databázi
+async function najdiBlob(klic) {
+  if (!bloby.has(klic) && db) {
+    const b = await slib(db.transaction('fotky').objectStore('fotky').get(klic));
+    if (b) bloby.set(klic, b);
+  }
+  return bloby.get(klic);
+}
 
-  // 1) Styl musí být první: applyStyle() naplní nabídku palet a přepíše posuvníky výchozími hodnotami.
-  //    Teprve pak se vrátí všechny uložené hodnoty.
+// Oživí stránku číslo i. Bez dalších parametrů z otevřeného komiksu; krok zpět předá starší seznam stránek
+// a otevření jiného komiksu celý komiks k. Vrací počet fotek, které se nepodařilo načíst.
+async function ukazStranu(i, stranky = komiks.stranky, k = komiks) {
+  // 1) Příprava stranou: fotky se dekódují chvíli, a do té doby musí zůstat celá stará stránka
+  const popis = stranky[i], form = { ...vychozi, ...popis.form }, nove = [];
+  // stejný styl jako teď → hotové (filtrované) fotky se dají použít znovu a krok zpět je rychlý
+  const stejnyStyl = ['sty', 'pal', 'lv', 'ed', 'ht', 'orig'].every(id => form[id] === hodnota(id));
+  let spatne = 0;
+  for (let j = 0; j < popis.panely.length; j++) {
+    if (!popis.panely[j]) continue;              // panel, který ještě nevznikl
+    const p = nove[j] = { ...novyPanel(), ...prevedPanel(popis.panely[j]) };
+    if (!p.fotka) continue;                      // panel bez fotky
+    const stary = panels.find(q => q && q.img && q.fotka === p.fotka);
+    if (stary) {
+      p.img = stary.img;
+      if (stejnyStyl && VYREZ.every(v => stary[v] === p[v])) p.styled = stary.styled;
+    } else {
+      try { p.img = await dekoduj(await najdiBlob(p.fotka)); } catch { spatne++; }   // soubor v databázi zůstane
+    }
+  }
+
+  // 2) Výměna najednou, bez await: žádná jiná funkce nemůže zahlédnout napůl vyměněnou stránku
+  meniSe = true;
+  if (k !== komiks || i !== komiks.strana) { rezim = ''; nastavRuku(false); }   // jiná stránka se ukáže celá
+  gesto = null; prsty.clear(); rychly = -1;
   const nastav = id => {
-    const el = $(id), v = stav.form[id];
+    const el = $(id), v = form[id];
     if (v === undefined) return;                 // starší uložení tuhle položku nemělo
     if (el.type === 'checkbox') el.checked = v;
     // do nabídky <select> jen hodnotu, kterou opravdu nabízí; jinak by zůstala prázdná
     else if (el.tagName !== 'SELECT' || [...el.options].some(o => o.value === v)) el.value = v;
   };
+  // Styl musí být první: applyStyle() naplní nabídku palet a přepíše posuvníky výchozími hodnotami.
+  // Teprve pak se vrátí všechny uložené hodnoty.
   nastav('sty'); applyStyle();
   FORM.forEach(nastav);
   FONT = FONTS[$('fnt').value];
-
-  // 2) Panely a jejich fotky
-  let spatne = 0;                                // kolik fotek se nepovedlo přečíst
-  for (let i = 0; i < stav.panely.length; i++) {
-    if (!stav.panely[i]) continue;               // panel, který ještě nevznikl
-    const p = Object.assign(P(i), prevedPanel(stav.panely[i]));
-    if (!p.fotka) continue;                      // panel bez fotky
-    p.blob = bloby[klice.indexOf(p.fotka)] || null;   // indexOf vrátí -1, když klíč chybí → undefined → null
-    try { p.img = await dekoduj(p.blob); } catch { spatne++; }   // soubor v databázi zůstane
-  }
+  panels.length = 0;                             // vyprázdní pole; je const, takže nové přiřadit nejde
+  nove.forEach((p, j) => panels[j] = p);
+  k.stranky = stranky; k.strana = i;
+  komiks = k;
   setFormat();
-  act = Math.min(stav.act, rects().length - 1);
-  return spatne ? `Nepodařilo se načíst uložené fotky: ${spatne}` : '';
+  act = Math.min(popis.act, rects().length - 1);
+  updOrig(); loadUI();
+
+  // 3) Kreslit až s písmy
+  await nactiPisma();
+  meniSe = false;
+  render();
+  posledni = snimek();                           // od tohoto stavu se počítají další změny
+  komiks.stranky = posledni.stranky;
+  ukazStrany(); ukazKroky();
+  return spatne;
 }
 
-// Spuštění: výchozí nastavení → uložená práce → písma → první vykreslení
+// Fronta: práce s čekáním (await) se nesmějí prolínat, třeba dvě rychlá klepnutí na krok zpět.
+// Každá se připojí za tu předchozí. Po dobu práce je editor nehybný (inert = nereaguje na klik ani klávesy).
+let fronta = Promise.resolve();
+function zaSebou(prace) {
+  const vysledek = fronta.then(async () => {
+    const app = document.querySelector('.app');
+    zavriEditor();
+    const mel = document.activeElement;          // inert sebere zaměření → tlačítku ho pak vrátit
+    app.inert = true;
+    try { return await prace(); }
+    finally {
+      app.inert = false;
+      if (mel && mel.tagName === 'BUTTON') mel.focus({ preventScroll: true });
+    }
+  });
+  fronta = vysledek.catch(() => {});             // chyba jedné práce nesmí zastavit ty další
+  return vysledek;
+}
+const ohlas = e => $('info').textContent = 'Nepovedlo se: ' + (e?.message || 'neznámá chyba');
+
+// ===== Krok zpět a vpřed =====
+// Krok = { pred, po }: snímek komiksu před změnou a po ní. pozice = kolik kroků seznamu právě platí;
+// zpět ji sníží o 1, vpřed zvýší. Nová změna zahodí kroky za pozicí. Seznam žije jen v paměti.
+const MAX_KROKU = 100;
+const kroky = [];
+let pozice = 0;
+let posledni = null;                             // snímek, proti kterému se pozná změna
+let meniSe = false;                              // true = ukazStranu() právě mění stránku
+
+const snimek = () => {
+  const stranky = [...komiks.stranky];           // nové pole, ale popisy uvnitř jsou sdílené
+  stranky[komiks.strana] = popisStrany();
+  return { strana: komiks.strana, stranky };
+};
+// Snímek jako text k porovnání. Druhý parametr JSON.stringify umí vlastnosti vynechat:
+// samotný výběr panelu nebo bubliny není změna, ke které by se člověk chtěl vracet.
+const otisk = s => JSON.stringify(s.stranky, (klic, v) => ['act', 'vyb', 'nahled'].includes(klic) ? undefined : v);
+
+function pridejKrok(pred, po) {
+  kroky.splice(pozice);                          // splice(od) uřízne všechno od pozice dál
+  kroky.push({ pred, po });
+  if (kroky.length > MAX_KROKU) kroky.shift();   // shift odebere nejstarší
+  pozice = kroky.length;
+  komiks.upraveno = Date.now();
+}
+// Volá se, když je po změně chvíli klid (viz ulozPozdeji), takže celé napsané slovo nebo tažení je jeden krok
+function zaznamenej() {
+  if (meniSe) return;                            // nová stránka ještě není nakreslená, není co porovnávat
+  const ted = snimek();
+  if (otisk(ted) !== otisk(posledni)) pridejKrok(posledni, ted);
+  posledni = ted;
+  komiks.stranky = ted.stranky;
+  ukazStrany(); ukazKroky();
+}
+function ukazKroky() {
+  $('zpetB').disabled = !pozice;
+  $('vpredB').disabled = pozice >= kroky.length;
+}
+const krok = smer => zaSebou(async () => {       // smer = -1 zpět, +1 vpřed
+  zaznamenej();                                  // i změnu z poslední půlvteřiny
+  const k = kroky[smer < 0 ? pozice - 1 : pozice];
+  if (!k) return;
+  const cil = smer < 0 ? k.pred : k.po;
+  await ukazStranu(cil.strana, cil.stranky);
+  pozice += smer;
+  komiks.upraveno = Date.now();
+  ukazKroky();
+}).catch(ohlas);
+$('zpetB').addEventListener('click', () => krok(-1));
+$('vpredB').addEventListener('click', () => krok(1));
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;   // metaKey = Cmd na Macu
+  // v textovém poli má Ctrl+Z vracet psaní, to umí prohlížeč sám
+  if (e.target.matches('textarea, input:not([type=range]):not([type=checkbox])')) return;
+  const z = e.key.toLowerCase();
+  if (z !== 'z' && z !== 'y') return;
+  e.preventDefault();
+  krok(z === 'y' || e.shiftKey ? 1 : -1);
+});
+
+// ===== Stránky: přepnutí, přidání, smazání, řazení =====
+// Pás náhledů. Tlačítka se nevyrábějí pokaždé znovu, jen se upraví, aby neztratila zaměření a pás neposkočil.
+function ukazStrany() {
+  const pas = $('strany'), { stranky, strana } = komiks;   // rozebrání objektu do stejně pojmenovaných proměnných
+  while (pas.children.length > stranky.length) pas.lastChild.remove();
+  while (pas.children.length < stranky.length) {
+    const b = document.createElement('button'), i = pas.children.length;
+    b.append(Object.assign(document.createElement('img'), { alt: '' }), String(i + 1));
+    b.setAttribute('aria-label', `Stránka ${i + 1}`);
+    b.addEventListener('click', () => jdiNaStranu(i));
+    pas.append(b);
+  }
+  [...pas.children].forEach((b, i) => {
+    if (stranky[i].nahled && b.firstChild.src !== stranky[i].nahled) b.firstChild.src = stranky[i].nahled;
+    if (i !== strana) b.removeAttribute('aria-current');
+    else if (!b.hasAttribute('aria-current')) {
+      b.setAttribute('aria-current', 'page');
+      pas.scrollLeft = b.offsetLeft - pas.offsetLeft - (pas.clientWidth - b.offsetWidth) / 2;   // otevřenou doprostřed
+    }
+  });
+  $('sInfo').textContent = `${strana + 1} / ${stranky.length}`;
+  $('sPrev').disabled = $('sVlevo').disabled = strana === 0;
+  $('sNext').disabled = $('sVpravo').disabled = strana === stranky.length - 1;
+  $('sMinus').disabled = stranky.length < 2;     // komiks má vždy aspoň jednu stránku
+}
+const jdiNaStranu = i => zaSebou(async () => {
+  zaznamenej();
+  if (i === komiks.strana || !komiks.stranky[i]) return;
+  hlasFotky(await ukazStranu(i));
+}).catch(ohlas);
+const hlasFotky = n => { if (n) $('info').textContent = `Nepodařilo se načíst uložené fotky: ${n}`; };
+
+// Společné pro přidání, smazání a posun: uprav(s, i) změní kopii seznamu a vrátí číslo stránky, která se má otevřít.
+// Každá taková změna je jeden krok, takže i smazaná stránka jde vrátit krokem zpět.
+const zmenStranky = uprav => zaSebou(async () => {
+  zaznamenej();
+  const pred = posledni, s = [...komiks.stranky];
+  const i = uprav(s, komiks.strana);
+  hlasFotky(await ukazStranu(i, s));
+  pridejKrok(pred, posledni);
+  ukazKroky();
+}).catch(ohlas);
+// Nová stránka přijde za otevřenou a převezme její formát, rozvržení a styl, aby byl komiks jednotný
+$('sPlus').addEventListener('click', () => zmenStranky((s, i) => {
+  s.splice(i + 1, 0, prazdnaStrana(s[i].form));  // splice(kam, kolik smazat, co vložit)
+  return i + 1;
+}));
+$('sMinus').addEventListener('click', () => zmenStranky((s, i) => {
+  s.splice(i, 1);
+  return Math.min(i, s.length - 1);
+}));
+const posunStranu = o => zmenStranky((s, i) => {
+  [s[i], s[i + o]] = [s[i + o], s[i]];           // prohození dvou prvků, stejně jako a, b = b, a v Pythonu
+  return i + o;
+});
+$('sVlevo').addEventListener('click', () => posunStranu(-1));
+$('sVpravo').addEventListener('click', () => posunStranu(1));
+$('sPrev').addEventListener('click', () => jdiNaStranu(komiks.strana - 1));
+$('sNext').addEventListener('click', () => jdiNaStranu(komiks.strana + 1));
+
+// ===== Ukládání rozdělané práce (IndexedDB = databáze přímo v prohlížeči) =====
+// Tři sklady ("object store", něco jako slovník klíč → hodnota v Pythonu):
+//   komiksy – id komiksu → komiks s popisy stránek (malý, ukládá se často)
+//   fotky   – klíč fotky → Blob s původním souborem (velký, zapíše se jen jednou), společné všem komiksům
+//   stav    – pod klíčem 'otevreny' id komiksu, který se má po spuštění otevřít
+let db = null;                                   // otevřená databáze; null = neukládá se
+let casovac = 0;                                 // číslo naplánovaného uložení; 0 = nic nečeká
+let pripraveno = false;                          // true, až start() doběhne
+
+// IndexedDB hlásí výsledek událostmi. Tahle funkce požadavek zabalí do Promise, aby šlo psát await.
+const slib = pozadavek => new Promise((splnit, odmitnout) => {
+  pozadavek.onsuccess = () => splnit(pozadavek.result);
+  pozadavek.onerror = () => odmitnout(pozadavek.error);
+});
+// Totéž pro celou transakci: splní se, až jsou všechny zápisy opravdu hotové
+const dokonceni = t => new Promise((ok, ne) => { t.oncomplete = () => ok(); t.onabort = () => ne(t.error); });
+
+// Název databáze zůstal z doby, kdy se aplikace jmenovala Komiks Editor. Neměnit: s jiným názvem by
+// prohlížeč založil novou prázdnou databázi a dříve uložené komiksy by se nenačetly.
+// Ze stejného důvodu mají styly dál vnitřní hodnoty mp a wd, mění se jen text v nabídce.
+//
+// Verze 1 znala jediný komiks s jednou stránkou (sklad stav, klíč 'aktualni'), verze 2 jich umí víc.
+// onupgradeneeded nastane, jen když je uložená verze nižší. Celé běží v jedné transakci:
+// buď se převod povede celý, nebo databáze zůstane, jaká byla.
+function otevriDb() {
+  const p = indexedDB.open('komiks-editor', 2);
+  p.onupgradeneeded = e => {
+    const d = p.result;
+    if (e.oldVersion < 1) { d.createObjectStore('stav'); d.createObjectStore('fotky'); }   // 0 = databáze ještě nebyla
+    const komiksy = d.createObjectStore('komiksy');
+    if (e.oldVersion < 1) return;
+    const stav = p.transaction.objectStore('stav'), cteni = stav.get('aktualni');
+    cteni.onsuccess = () => {
+      if (!cteni.result) return;                 // nic uloženého
+      // starý stav { form, act, panely } má stejný tvar jako popis stránky → stane se první stránkou
+      const k = { ...novyKomiks('Můj komiks'), stranky: [cteni.result] };
+      komiksy.put(k, k.id);                      // put(hodnota, klíč)
+      stav.put(k.id, 'otevreny');
+      stav.delete('aktualni');
+    };
+  };
+  // převod musí počkat, dokud je editor otevřený ještě jinde ve starší verzi
+  p.onblocked = () => $('info').textContent = 'Zavři ostatní okna s InkFrame, pak se komiks načte.';
+  return slib(p);
+}
+
+// Naplánuje uložení za půl sekundy; další změna odpočet spustí znovu, takže se nezapisuje při každém písmenu
+function ulozPozdeji() {
+  if (!pripraveno) return;
+  clearTimeout(casovac);
+  // uprostřed tažení ještě počkat, jinak by se z jednoho tahu stalo několik kroků zpět
+  casovac = setTimeout(() => gesto ? ulozPozdeji() : uloz(), 500);
+}
+// Zapíše komiks a jeho fotky v jedné transakci: buď se povede všechno, nebo se nezmění nic.
+// Vrací true, když je uloženo.
+async function uloz() {
+  clearTimeout(casovac); casovac = 0;
+  zaznamenej();
+  if (!db) return false;
+  try {
+    const t = db.transaction(['stav', 'fotky', 'komiksy'], 'readwrite'), hotovo = dokonceni(t);
+    t.objectStore('komiksy').put(komiks, komiks.id);   // databáze si uloží vlastní kopii
+    t.objectStore('stav').put(komiks.id, 'otevreny');
+    // přidat fotky, které v databázi chybí; nepotřebné maže až uklidFotky()
+    const sklad = t.objectStore('fotky'), potreba = new Set(fotkyZ(komiks.stranky));
+    const ulozene = new Set(await slib(sklad.getAllKeys()));
+    potreba.forEach(f => { if (!ulozene.has(f) && bloby.has(f)) sklad.put(bloby.get(f), f); });
+    await hotovo;
+    obnovRadek();
+    return true;
+  } catch (e) {                                  // třeba plný disk (QuotaExceededError)
+    $('info').textContent = 'Práci se nepodařilo uložit: ' + (e ? e.message : 'neznámá chyba');
+    return false;
+  }
+}
+// Smaže fotky, které nepoužívá žádný komiks ani žádný krok zpět. Volá se po spuštění a po smazání komiksu.
+async function uklidFotky() {
+  const t = db.transaction(['komiksy', 'fotky'], 'readwrite'), hotovo = dokonceni(t);
+  const vsechny = await slib(t.objectStore('komiksy').getAll());
+  const potreba = new Set([...vsechny.flatMap(k => fotkyZ(k.stranky)), ...fotkyZ(komiks.stranky),
+    ...kroky.flatMap(k => [...fotkyZ(k.pred.stranky), ...fotkyZ(k.po.stranky)])]);
+  const klice = await slib(t.objectStore('fotky').getAllKeys());
+  klice.filter(f => !potreba.has(f)).forEach(f => t.objectStore('fotky').delete(f));
+  await hotovo;
+}
+// Stránka mizí (jiná aplikace, zavření, obnovení) → neuložené změny zapsat hned, ne až za půl sekundy.
+// Android může skrytou aplikaci kdykoli ukončit a už nic dalšího nezavolá.
+// Při obnovení stránky už se kód za await nemusí dočkat pokračování, a transakce by se zrušila. Proto jde
+// malý komiks napřed ve vlastní transakci a commit() ji uzavře hned, bez čekání. Fotky dopíše uloz().
+function ulozHned() {
+  if (!casovac || !db) return;                   // nic nečeká na uložení
+  try {
+    zaznamenej();
+    const t = db.transaction('komiksy', 'readwrite');
+    t.objectStore('komiksy').put(komiks, komiks.id);
+    t.commit();
+  } catch (e) { console.warn('Rychlé uložení:', e); }
+  uloz();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) ulozHned(); });
+window.addEventListener('pagehide', ulozHned);
+
+// ===== Moje komiksy: seznam, otevření, nový, smazání =====
+// 1 stránka, 2–4 stránky, 5 a víc stránek
+const pocetStran = n => `${n} ${n === 1 ? 'stránka' : n < 5 ? 'stránky' : 'stránek'}`;
+const jmeno = k => k.nazev.trim() || 'Komiks bez názvu';
+function vyplnRadek(li, k) {
+  // textContent vloží název jako prostý text; přes innerHTML by se název se znakem < bral jako kód stránky
+  li.querySelector('b').textContent = jmeno(k) + (k.id === komiks.id ? ' (otevřený)' : '');
+  li.querySelector('small').textContent = `${pocetStran(k.stranky.length)} · ${new Date(k.upraveno).toLocaleString('cs', { dateStyle: 'medium', timeStyle: 'short' })}`;
+  li.querySelector('img').src = k.stranky[0].nahled || '';
+}
+function obnovRadek() {                          // po uložení stačí přepsat řádek otevřeného komiksu
+  const li = [...$('komiksy').children].find(x => x.dataset.id === komiks.id);   // dataset.id = atribut data-id
+  if (li) vyplnRadek(li, komiks);
+}
+const nactiKomiksy = async () =>
+  (await slib(db.transaction('komiksy').objectStore('komiksy').getAll())).sort((a, b) => b.upraveno - a.upraveno);
+async function vypisKomiksy() {
+  const radky = (await nactiKomiksy()).map(k => {
+    const li = document.createElement('li');
+    li.dataset.id = k.id;
+    li.innerHTML = '<img alt=""><div><b></b><small></small></div><div class="nav"><button class="sm">Otevřít</button><button class="sm">Smazat</button></div>';
+    vyplnRadek(li, k);
+    const [otevrit, smazat] = li.querySelectorAll('button');
+    otevrit.setAttribute('aria-label', 'Otevřít ' + jmeno(k));
+    smazat.setAttribute('aria-label', 'Smazat ' + jmeno(k));
+    otevrit.disabled = k.id === komiks.id;
+    otevrit.addEventListener('click', () => otevriKomiks(k.id));
+    // Smazaný komiks už vrátit nejde, proto až na druhé klepnutí; po 4 sekundách si to tlačítko rozmyslí
+    let potvrdit = 0;
+    smazat.addEventListener('click', () => {
+      if (potvrdit) { clearTimeout(potvrdit); smazKomiks(k.id); return; }
+      smazat.textContent = 'Opravdu smazat?';
+      smazat.setAttribute('aria-label', 'Opravdu smazat ' + jmeno(k) + '?');
+      potvrdit = setTimeout(() => {
+        potvrdit = 0; smazat.textContent = 'Smazat';
+        smazat.setAttribute('aria-label', 'Smazat ' + jmeno(k));
+      }, 4000);
+    });
+    return li;
+  });
+  $('komiksy').replaceChildren(...radky);        // vymění celý obsah seznamu najednou
+}
+// Vymění otevřený komiks za k. Kroky zpět patří ke starému komiksu, proto se zahodí.
+async function vymenKomiks(k) {
+  const spatne = await ukazStranu(Math.min(k.strana, k.stranky.length - 1), k.stranky, k);
+  kroky.length = 0; pozice = 0; bloby.clear();
+  $('nazev').value = komiks.nazev;
+  ukazKroky();
+  await uloz();
+  await vypisKomiksy();
+  hlasFotky(spatne);
+}
+// Napřed uložit rozdělaný komiks; když to nejde, nepřepínat, jinak by se poslední změny ztratily
+async function ulozNeboSkonci() {
+  if (!await uloz()) throw new Error('rozdělaný komiks se nepodařilo uložit, zůstává otevřený');
+}
+const otevriKomiks = id => zaSebou(async () => {
+  await ulozNeboSkonci();
+  const k = await slib(db.transaction('komiksy').objectStore('komiksy').get(id));
+  if (!k) throw new Error('komiks v databázi není');
+  await vymenKomiks(k);
+}).catch(ohlas);
+$('novyK').addEventListener('click', () => zaSebou(async () => {
+  await ulozNeboSkonci();
+  await vymenKomiks(novyKomiks(`Komiks ${(await nactiKomiksy()).length + 1}`));
+}).catch(ohlas));
+const smazKomiks = id => zaSebou(async () => {
+  if (id === komiks.id) {                        // otevřený: napřed přejít na jiný, nebo začít prázdný
+    const jiny = (await nactiKomiksy()).find(k => k.id !== id);
+    await vymenKomiks(jiny || novyKomiks('Můj komiks'));
+  }
+  const t = db.transaction('komiksy', 'readwrite'), hotovo = dokonceni(t);
+  t.objectStore('komiksy').delete(id);
+  await hotovo;
+  await uklidFotky();
+  await vypisKomiksy();
+}).catch(ohlas);
+$('nazev').addEventListener('input', () => {
+  komiks.nazev = $('nazev').value;
+  komiks.upraveno = Date.now();
+  ulozPozdeji();
+});
+
+// Spuštění: výchozí nastavení → databáze → naposledy otevřený komiks → první vykreslení
 async function start() {
   const app = document.querySelector('.app');
-  app.inert = true;                              // inert = nereaguje na klik ani klávesy, než se vše načte
-  setFormat(); applyStyle();
-  let zprava = '', d = null;
+  app.inert = true;                              // než se vše načte
+  applyStyle();
+  FORM.filter(id => !PODLE_STYLU.includes(id)).forEach(id => vychozi[id] = hodnota(id));
+  let zprava = '', spatne = 0;
+  komiks = novyKomiks('Můj komiks');
   try {
-    d = await otevriDb();
-    zprava = await obnov(d);
-  } catch (e) {                                  // db zůstane null, takže se nepřepíše, co se nepovedlo přečíst
-    d = null;
+    db = await otevriDb();
+    // novější verze editoru v jiném okně chce databázi převést → uvolnit ji
+    db.onversionchange = () => { db.close(); db = null; $('info').textContent = 'InkFrame běží v novější verzi jinde. Obnov stránku.'; };
+    const id = await slib(db.transaction('stav').objectStore('stav').get('otevreny'));
+    const vsechny = await nactiKomiksy();
+    komiks = vsechny.find(k => k.id === id) || vsechny[0] || komiks;
+    $('nazev').value = komiks.nazev;
+    spatne = await ukazStranu(Math.min(komiks.strana, komiks.stranky.length - 1));
+    await vypisKomiksy();
+  } catch (e) {                                  // db = null, takže se nepřepíše, co se nepovedlo přečíst
+    if (db) db.close();
+    db = null;
+    komiks = novyKomiks('Můj komiks');
+    $('nazev').value = komiks.nazev;
+    await ukazStranu(0);
     zprava = 'Ukládání nefunguje, po zavření stránky se práce ztratí.';
     console.warn('Databáze:', e);
   }
-  updOrig(); loadUI();
+  $('mojeKomiksy').hidden = !db;                 // bez databáze není z čeho vybírat
   if (zprava) $('info').textContent = zprava;
-  await nactiPisma();
-  render();
-  db = d;                                        // teprve teď povolit ukládání
+  hlasFotky(spatne);
+  pripraveno = true;                             // teprve teď povolit ukládání
   app.inert = false;
+  if (db) {
+    await uloz();                                // nový nebo převedený komiks zapsat hned v dnešním tvaru
+    await uklidFotky().catch(e => console.warn('Úklid fotek:', e));
+    await vypisKomiksy();
+  }
 }
 start();
 </script>

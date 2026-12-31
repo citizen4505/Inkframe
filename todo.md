@@ -33,6 +33,8 @@ Soubor: `komiks_editor.html`
   - Přidání, smazání a řazení stránek.
   - Krok zpět a vpřed.
   - Export celého sešitu do PDF.
+  - Stav: naprogramováno a vyzkoušeno v prohlížeči. Na telefonu zbývá vyzkoušet hlavně Uložit PDF a Sdílet PDF.
+  - Krok zpět platí do zavření aplikace nebo do otevření jiného komiksu.
   - Hotovo, když: jde vytvořit, znovu otevřít a vyexportovat komiks s více stránkami.
 
 - [x] **6. Bohatší komiksová řeč**
