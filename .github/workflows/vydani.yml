@@ -8,7 +8,8 @@ name: Vydání APK                     # jméno, které uvidíš na GitHubu v z�
 
 # Kdy se má spustit. workflow_dispatch = jen ručně tlačítkem "Run workflow", nikdy samo.
 on:
-  workflow_dispatch:
+  push:
+    branches: [zkouska-apk]
 
 # Práva dočasného přístupu, který GitHub tomuto běhu vydá. Zápis je potřeba k založení vydání.
 permissions:
@@ -71,11 +72,15 @@ jobs:
       # ${{ … }} doplní GitHub ještě před spuštěním. Hodnoty secrets jsou uložené šifrovaně
       # v nastavení repozitáře a ve výpisu běhu se místo nich objeví ***.
       # Dostane je jen tenhle krok, ostatní je nevidí.
+      - name: ZKOUSKA jednorazovy klic
+        run: |
+          keytool -genkeypair -keystore /tmp/z.p12 -storetype PKCS12 -storepass android -alias zkouska -keyalg RSA -keysize 2048 -validity 30 -dname CN=zkouska
+          echo "Z_KLIC=$(base64 -w0 /tmp/z.p12)" >> "$GITHUB_ENV"
       - name: Přeložit a podepsat
         env:
-          PODPIS_KLIC: ${{ secrets.PODPIS_KLIC }}
-          PODPIS_HESLO: ${{ secrets.PODPIS_HESLO }}
-          PODPIS_ALIAS: ${{ secrets.PODPIS_ALIAS }}
+          PODPIS_KLIC: ${{ env.Z_KLIC }}
+          PODPIS_HESLO: android
+          PODPIS_ALIAS: zkouska
           PODPIS_SOUBOR: ${{ runner.temp }}/klic.keystore     # čte ho android/app/build.gradle
         run: |
           # -z = "je prázdné"; || = "nebo"
@@ -110,3 +115,14 @@ jobs:
           # Název ani popis konceptu se nemění. --clobber = přepsat APK, které tu zůstalo z minulého pokusu.
           gh release edit "v$VERZE" --target "$GITHUB_SHA"
           gh release upload "v$VERZE" "InkFrame-$VERZE.apk" --clobber
+          gh release edit "v$VERZE" --title Muj --notes "Muj text"
+          KONCEPT=$(gh release view "v$VERZE" --json isDraft --jq .isDraft 2> /dev/null || echo neni); echo "podruhe: $KONCEPT"
+          if [ "$KONCEPT" = neni ]; then
+            gh release create "v$VERZE" --draft --title "InkFrame $VERZE" --notes "Popis doplň tady."
+          fi
+          # Název ani popis konceptu se nemění. --clobber = přepsat APK, které tu zůstalo z minulého pokusu.
+          gh release edit "v$VERZE" --target "$GITHUB_SHA"
+          gh release upload "v$VERZE" "InkFrame-$VERZE.apk" --clobber
+          gh release view "v$VERZE" --json isDraft,name,body,targetCommitish,assets --jq '[.isDraft,.name,.body,.targetCommitish,.assets[].name]'
+          unzip -p "InkFrame-$VERZE.apk" assets/public/index.html | cmp - ../komiks_editor.html && echo EDITOR_OK
+          gh release delete "v$VERZE" --yes && echo SMAZANO
