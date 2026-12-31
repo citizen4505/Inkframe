@@ -48,19 +48,66 @@
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 Barlow,system-ui,sans-serif}
 
-  /* Rozložení aplikace: vlevo ovládání, vpravo náhled (grid = mřížka o 2 sloupcích) */
-  .app{display:grid;grid-template-columns:minmax(290px,360px) minmax(0,1fr);gap:24px;
-       max-width:1280px;margin:0 auto;padding:16px;align-items:start}
-  #ctl{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-  /* sticky = náhled zůstane na místě, i když se ovládání posouvá */
-  #wrap{position:sticky;top:16px;display:flex;flex-direction:column;align-items:center;gap:10px}
+  /* [hidden] je selektor podle atributu: platí pro každý prvek s atributem hidden. !important = vyhraje
+     i nad pravidlem display:flex níž, které by jinak skrytý prvek zase ukázalo. */
+  [hidden]{display:none!important}
 
-  h1{font-size:17px;font-weight:600;letter-spacing:.02em;margin:2px 0 10px}
-  /* Sbalitelné sekce <details>; <summary> je jejich nadpis */
-  details{border-top:1px solid var(--line);padding:4px 0 10px}
-  summary{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;
-          color:var(--muted);cursor:pointer;padding:8px 0 2px}
-  summary:hover{color:var(--txt)}
+  /* ===== Rozložení aplikace =====
+     Editor zabírá přesně výšku obrazovky a sám neroluje; posouvá se jen obsah vysunutého panelu.
+     display:flex + column = děti pod sebou. Pevnou výšku mají všechny kromě #wrap: flex:1 znamená
+     "vezmi si zbytek místa". Když tedy vyjede panel, komiks se zmenší, ale nic ho nezakryje.
+     100vh = výška okna; 100dvh totéž bez lišt prohlížeče (starší prohlížeč druhý řádek přeskočí). */
+  html,body{overscroll-behavior:none}            /* tažení dolů nesmí stránku obnovit */
+  .app{display:flex;flex-direction:column;height:100vh;height:100dvh;
+       /* Android kreslí aplikaci i pod stavový řádek a výřez kamery. env(safe-area-inset-…) = kolik px
+          na dané straně zabírá systém (na počítači 0). Pořadí: nahoře, vpravo, dole, vlevo. */
+       padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+
+  /* Dvě obrazovky, přepíná je třída "doma" na .app (viz ukazDomu v JavaScriptu).
+     A > B = B, které je přímým potomkem A;  :not(…) = všechno kromě uvedeného. */
+  .app.doma > :not(#domu,#info){display:none}
+  .app:not(.doma) > #domu{display:none}
+  #domu{flex:1;min-height:0;overflow-y:auto;width:100%;max-width:640px;margin:0 auto;padding:12px 16px}
+
+  /* Horní lišta: název komiksu, krok zpět a vpřed, sdílení */
+  .hlavicka{display:flex;gap:6px;align-items:center;padding:6px 10px}
+  .hlavicka input{flex:1;min-width:0;font-weight:600;background:none;border-color:transparent}
+  .hlavicka input:focus{background:var(--field);border-color:var(--line)}
+  .hlavicka button{min-height:40px;padding:0 13px}
+
+  /* Plocha s komiksem. min-height:0 dovolí zmenšit se pod velikost obsahu (jinak by flex prvek přetekl) */
+  #wrap{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;gap:6px;padding:2px 10px 4px}
+  .nastroje{display:flex;flex-wrap:wrap;gap:6px 18px;justify-content:center}
+  #info{padding:0 10px 4px}
+  #info:empty{display:none}
+
+  /* Spodní lišta: pět stejně širokých ikon s popiskem */
+  .lista{display:flex;background:var(--panel);border-top:1px solid var(--line)}
+  .lista button{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 0 6px;
+         background:none;color:var(--muted);border-radius:0;font-size:12px;font-weight:500}
+  .lista svg,.hlavicka svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;
+         stroke-linecap:round;stroke-linejoin:round}   /* currentColor = barva textu tlačítka */
+  .lista button[aria-expanded=true]{color:var(--acc)}  /* ikona právě otevřeného panelu */
+
+  /* Vysunutý panel: hlavička stojí, roluje jen .obsah. Nejvýš 42 % výšky, zbytek patří komiksu. */
+  #panel{display:flex;flex-direction:column;max-height:42vh;max-height:42dvh;background:var(--panel);
+         border-top:1px solid var(--line);border-radius:14px 14px 0 0;animation:vyjed .18s ease-out}
+  /* @keyframes = průběh animace; stačí začátek, konec je běžná poloha prvku */
+  @keyframes vyjed{from{transform:translateY(40%);opacity:0}}
+  @media (prefers-reduced-motion:reduce){#panel{animation:none}}   /* kdo má v systému animace vypnuté */
+  .hlava{display:flex;align-items:center;gap:8px;padding:6px 8px 2px 16px}
+  .hlava h2{flex:1;font-size:15px;font-weight:600;margin:0}
+  .vyber{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+  .vyber button,#zavri{min-height:36px;min-width:40px;padding:0 8px}
+  #zavri{background:none;border-color:transparent;font-size:17px}
+  .obsah{overflow-y:auto;overscroll-behavior:contain;padding:0 16px 12px}
+  /* Záložky uvnitř panelu: aby se rolovalo co nejméně */
+  .zalozky{display:flex;gap:4px;padding:4px 0 2px}
+  .zalozky button{flex:1;min-width:0;min-height:38px;padding:0 4px;font-size:13px;font-weight:500;background:none;
+         color:var(--muted);border-radius:0;border-bottom:2px solid transparent}
+  .zalozky button[aria-pressed=true]{color:var(--txt);border-color:var(--acc)}
+
+  h1{font-size:22px;font-weight:600;letter-spacing:.02em;margin:4px 0 12px}
   label{display:block;margin:10px 0 4px;font-size:13px;color:var(--muted)}
   label span{color:var(--txt);font-variant-numeric:tabular-nums}   /* čísla stejně široká → neposkakují */
   input,select,textarea{width:100%;background:var(--field);color:var(--txt);border:1px solid var(--line);
@@ -72,7 +119,7 @@
   .chk{display:flex;align-items:center;margin-top:12px;cursor:pointer;color:var(--txt)}
   input:disabled{opacity:.35}
   .row{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}   /* dva prvky vedle sebe */
-  h3.sub{font-size:13px;font-weight:600;margin:16px 0 6px;padding-top:12px;border-top:1px solid var(--line)}
+  h3.sub{font-size:13px;font-weight:600;margin:12px 0 6px}
 
   /* Tlačítka: hlavní (stažení) modré, ostatní šedá */
   button{padding:9px 22px;background:var(--acc);color:#fff;border:0;border-radius:6px;
@@ -82,19 +129,19 @@
   button.sm:hover{border-color:#4a4d54;filter:none}
   button.wide{width:100%;margin-top:14px}
   .nav{display:flex;gap:8px;margin-top:6px}
-  button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{
+  button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{
          outline:2px solid var(--acc);outline-offset:1px}
 
-  /* Náhled: zmenší se tak, aby se vešel na šířku i na výšku okna, poměr stran zůstane */
-  canvas{display:block;max-width:100%;max-height:calc(100vh - 195px);width:auto;height:auto;
-         box-shadow:0 4px 24px rgba(0,0,0,.55);cursor:pointer}
-  /* Okno, kterým se na stránku díváme. Při přiblížení panelu ořízne, co z něj přečnívá */
-  #okno{position:relative;width:100%}
-  /* touch-action: prohlížeč smí prstem jen rolovat; dva prsty si zpracuje editor sám */
-  #okno canvas{margin:0 auto;transform-origin:0 0;touch-action:pan-x pan-y}
+  /* Okno, kterým se na stránku díváme: všechno místo, které v #wrap zbude. Přiblíženou stránku ořízne. */
+  #okno{position:relative;flex:1;min-height:0;width:100%}
+  /* Náhled se zmenší, aby se vešel na šířku i na výšku okna, a poměr stran zůstane.
+     absolute + inset:0 + margin:auto = vystředit v rodiči;
+     touch-action: prohlížeč smí prstem jen rolovat; dva prsty si zpracuje editor sám */
+  canvas{display:block;position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;width:auto;height:auto;
+         box-shadow:0 4px 24px rgba(0,0,0,.55);cursor:pointer;transform-origin:0 0;touch-action:pan-x pan-y}
   #okno.lupa{overflow:hidden;border-radius:6px}
   .akce{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
-  .akce button{padding-left:12px;padding-right:12px}
+  .akce button{min-height:38px;min-width:40px;padding-left:11px;padding-right:11px}
   .akce button:disabled{opacity:.35;cursor:default}
   .akce span{align-self:center;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
   /* Pás stránek: jedna řada náhledů, která se posouvá do strany (prstem i kolečkem) */
@@ -102,12 +149,16 @@
   #strany button{flex:none;width:68px;padding:4px;background:var(--field);color:var(--muted);border:2px solid var(--line);font-size:12px}
   #strany button[aria-current=page]{border-color:var(--acc);color:var(--txt)}   /* právě otevřená stránka */
   #strany img,#komiksy img{display:block;width:100%;height:68px;object-fit:contain}   /* contain = celý obrázek, bez ořezu */
-  .nav button{padding-left:10px;padding-right:10px}
+  .nav button{min-height:36px;padding-left:12px;padding-right:12px}
   .nav.obal{flex-wrap:wrap}
+  /* Vždy jeden řádek, i na úzkém telefonu. flex:1 0 auto = začni na šířce textu, volné místo si rozděl, nezmenšuj se */
+  .nav.radek{gap:4px}
+  .nav.radek button{flex:1 0 auto;padding-left:0;padding-right:0}
+  .nav.radek button[aria-label]{flex:0 0 40px}   /* šipky mají popis v aria-label a pevnou šířku */
   button:disabled{opacity:.35;cursor:default}
   /* Seznam komiksů: náhled | název a údaje | tlačítka */
   #komiksy{list-style:none;margin:10px 0 0;padding:0}
-  #komiksy li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:4px 10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+  #komiksy li{display:grid;grid-template-columns:72px minmax(0,1fr);gap:4px 14px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
   #komiksy img{grid-row:span 2}
   #komiksy b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
   #komiksy small{text-align:left}
@@ -115,74 +166,126 @@
   /* Pole pro úpravu textu přímo v náhledu; polohu počítá umistiEditor(). Písmo aspoň 16 px, jinak iPhone stránku přiblíží */
   #edt{position:absolute;z-index:6;resize:none;font-size:16px;border:2px solid var(--acc);
        box-shadow:0 4px 18px rgba(0,0,0,.6)}
-  #edt[hidden]{display:none}
   small{color:var(--muted);display:block;text-align:center;font-size:12px}
 
-  /* Android kreslí aplikaci i pod stavový řádek a výřez kamery. env(safe-area-inset-…) = kolik px
-     na dané straně zabírá systém (na počítači 0); max() vybere větší ze dvou hodnot. */
-  body{padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-
-  /* Mobil: náhled nahoře a přilepený, ovládání pod ním */
-  @media (max-width:760px){
-    .app{grid-template-columns:1fr;padding:0 10px 14px;gap:10px}
-    #wrap{order:-1;top:0;z-index:5;background:var(--bg);padding:max(8px,env(safe-area-inset-top)) 0 6px;gap:6px}
-    canvas{max-height:42vh}
+  /* ===== Přizpůsobení velikosti okna =====
+     @media = pravidla, která platí, jen když okno splní podmínku. */
+  /* Telefon na výšku: s otevřeným panelem schovat tlačítka pod komiksem, místo dostane komiks.
+     A ~ B = B, které v HTML následuje někde za A; tady to nejde (panel je až za #wrap), proto :has():
+     ".app, která má uvnitř #panel bez atributu hidden". Prohlížeč, který :has() nezná, tlačítka nechá. */
+  @media (max-width:599px){
+    .app:has(#panel:not([hidden])) .nastroje{display:none}
     #hint{display:none}
+  }
+  /* Vysunutá klávesnice (okno je najednou nízké): zůstane jen komiks a pole, do kterého se píše */
+  @media (max-width:599px) and (max-height:480px){
+    .lista,.hlavicka,.nastroje{display:none}
+    .hlavicka:focus-within{display:flex}         /* leda by se zrovna psalo do názvu */
+    #panel{max-height:55vh;max-height:55dvh}
+  }
+  /* Počítač a telefon na šířku: lišta svisle vlevo, panel vedle ní, komiks vpravo.
+     grid-template-areas je mapa mřížky: stejné jméno ve víc polích = prvek se přes ně roztáhne. */
+  @media (min-width:600px){
+    .app{display:grid;grid-template:"hlava hlava hlava" auto
+                                    "lista panel okno"  minmax(0,1fr)
+                                    "lista panel info"  auto / 76px auto minmax(0,1fr)}
+    .app.doma{display:flex}
+    .hlavicka{grid-area:hlava} .lista{grid-area:lista} #panel{grid-area:panel} #wrap{grid-area:okno} #info{grid-area:info}
+    .lista{flex-direction:column;border-top:0;border-right:1px solid var(--line)}
+    .lista button{flex:0 1 62px}
+    /* clamp(nejméně, ideálně, nejvýš) */
+    #panel{width:clamp(250px,34vw,350px);max-height:none;border:0;border-right:1px solid var(--line);border-radius:0}
+  }
+  @media (min-width:600px) and (max-height:500px){
+    .app:has(#panel:not([hidden])) .nastroje,#hint{display:none}
   }
 </style>
 </head>
 <body>
-<div class="app">
-<div id="ctl">
-  <h1>InkFrame</h1>
+<!-- Aplikace má dvě obrazovky: úvodní se seznamem komiksů (#domu) a editor (všechno ostatní).
+     Vidět je vždy jen jedna, rozhoduje o tom třída "doma". -->
+<div class="app doma">
 
-  <details open>
-    <summary>Komiks</summary>
-    <label for="nazev">Název</label>
-    <input id="nazev" maxlength="60" placeholder="Komiks bez názvu">
+<section id="domu">
+  <h1>InkFrame</h1>
+  <button id="novyK">+ Nový komiks</button>
+  <ul id="komiksy"></ul>   <!-- řádky doplní vypisKomiksy() -->
+</section>
+
+<!-- Horní lišta editoru: co se hodí kdykoli -->
+<header class="hlavicka">
+  <input id="nazev" maxlength="60" aria-label="Název komiksu" placeholder="Komiks bez názvu">
+  <button id="zpetB" class="sm" aria-label="Krok zpět" title="Krok zpět (Ctrl+Z)">↶</button>
+  <button id="vpredB" class="sm" aria-label="Krok vpřed" title="Krok vpřed (Ctrl+Shift+Z)">↷</button>
+  <button data-panel="p-export" aria-expanded="false" aria-controls="panel">Uložit…</button>
+</header>
+
+<div id="wrap">
+  <div id="okno">
+    <canvas id="cv" width="1080" height="1350"></canvas>
+    <textarea id="edt" hidden aria-label="Úprava textu v panelu"></textarea>
+  </div>
+  <div class="nastroje">
+    <div class="akce">
+      <button id="sPrev" class="sm" aria-label="Předchozí stránka">◀</button>
+      <span id="sInfo">1 / 1</span>
+      <button id="sNext" class="sm" aria-label="Další stránka">▶</button>
+      <button id="novaB" class="sm" aria-label="Přidat bublinu" title="Přidat bublinu">+ 💬</button>
+      <button id="novyZ" class="sm" aria-label="Přidat zvuk" title="Přidat zvuk">+ 💥</button>
+    </div>
+    <div class="akce">
+      <button id="minus" class="sm" aria-label="Oddálit stránku">−</button>
+      <button id="plus" class="sm" aria-label="Přiblížit stránku">+</button>
+      <button id="ruka" class="sm" aria-pressed="false" aria-label="Posouvat stránku místo fotky" title="Posouvat stránku místo fotky">✋</button>
+      <button id="lupa" class="sm">Přiblížit panel</button>
+    </div>
+  </div>
+  <small id="hint">Klik na panel = výběr. Ve vybraném panelu: tažení posouvá fotku nebo bublinu, kolečko myši přibližuje, klik na text ho upraví. Modrý puntík u bubliny přetáhni k postavě, tam bude mířit ocásek. U zvuku puntík otáčí a mění velikost. Ctrl + kolečko přibližuje celou stránku.</small>
+</div>
+<small id="info" role="status"></small>   <!-- hlášení; je mimo obě obrazovky, aby bylo vidět na každé -->
+
+<!-- Vysunutý panel. Je jen jeden: podle klepnuté ikony se v něm ukáže jedna <section> a ostatní mají hidden.
+     Která patří ke které ikoně, říká data-panel na tlačítku = id sekce. Atributy data-… si vymýšlí autor
+     stránky, prohlížeč je jen uchová a JavaScript je čte jako prvek.dataset.panel. -->
+<div id="panel" role="region" aria-labelledby="panelH" hidden>
+  <div class="hlava">
+    <h2 id="panelH"></h2>
+    <!-- Výběr panelu komiksu bez myši (Tab + Enter); aria-label = název pro čtečku obrazovky -->
+    <div id="vyber" class="vyber">
+      <button id="prev" class="sm" aria-label="Předchozí panel">◀</button>
+      <span>Panel <span id="pn">1</span></span>
+      <button id="next" class="sm" aria-label="Další panel">▶</button>
+    </div>
+    <button id="zavri" class="sm" aria-label="Zavřít nastavení">✕</button>
+  </div>
+  <div class="obsah">
+
+  <!-- Sekce s víc díly má nahoře .zalozky; data-dil = id dílu, který záložka ukáže -->
+  <section id="p-stranky" aria-label="Stránky" hidden>
+    <div class="zalozky">
+      <button data-dil="d-poradi">Stránky</button>
+      <button data-dil="d-rozvrzeni">Rozvržení</button>
+      <button data-dil="d-okraje">Okraje</button>
+    </div>
+    <div id="d-poradi">
     <label id="stranyL">Stránky (klepnutím otevřeš)</label>
     <div id="strany" role="group" aria-labelledby="stranyL"></div>   <!-- náhledy doplní ukazStrany() -->
-    <div class="nav obal">
-      <button id="sPlus" class="sm">+ Stránka</button>
+    <div class="nav radek">
+      <button id="sPlus" class="sm">Přidat stránku</button>
       <button id="sVlevo" class="sm" aria-label="Posunout stránku dopředu" title="Posunout stránku dopředu">⇤</button>
       <button id="sVpravo" class="sm" aria-label="Posunout stránku dozadu" title="Posunout stránku dozadu">⇥</button>
       <button id="sMinus" class="sm">Smazat stránku</button>
     </div>
-    <div class="nav obal" style="margin-top:12px">
-      <button id="pdf">Stáhnout PDF</button>
-      <button id="pdfSdilet">Sdílet PDF</button>
     </div>
-  </details>
-
-  <details id="mojeKomiksy">
-    <summary>Moje komiksy</summary>
-    <button id="novyK" class="sm wide">+ Nový komiks</button>
-    <ul id="komiksy"></ul>   <!-- řádky doplní vypisKomiksy() -->
-  </details>
-
-  <details open>
-    <summary>Stránka</summary>
-    <div class="row">
-      <div>
-        <label for="fmt">Formát</label>
-        <select id="fmt">
-          <option value="45" selected>4:5 Instagram</option>
-          <option value="11">1:1 čtverec</option>
-          <option value="916">9:16 Stories</option>
-          <option value="34">3:4 na výšku</option>
-          <option value="a4">A4 na výšku</option>
-        </select>
-      </div>
-      <div>
-        <label for="gut">Barva okrajů</label>
-        <select id="gut">
-          <option value="#000000" selected>Černá</option>
-          <option value="#ffffff">Bílá</option>
-          <option value="#efe6d2">Papír</option>
-          <option value="#0a0620">Noční modrá</option>
-        </select>
-      </div>
-    </div>
+    <div id="d-rozvrzeni">
+    <label for="fmt">Formát</label>
+    <select id="fmt">
+      <option value="45" selected>4:5 Instagram</option>
+      <option value="11">1:1 čtverec</option>
+      <option value="916">9:16 Stories</option>
+      <option value="34">3:4 na výšku</option>
+      <option value="a4">A4 na výšku</option>
+    </select>
     <label for="lay">Rozvržení panelů</label>
     <select id="lay">
       <option value="1">1 panel</option>
@@ -196,23 +299,27 @@
       <option value="6">6 panelů (komiksová geometrie)</option>
       <option value="9">9 panelů (3×3)</option>
     </select>
+    <label for="sk">Šikmost komiksové geometrie: <span id="skv"></span> %</label>
+    <input id="sk" type="range" min="0" max="100" step="5" value="50">
+    </div>
+    <div id="d-okraje">
+    <label for="gut">Barva okrajů</label>
+    <select id="gut">
+      <option value="#000000" selected>Černá</option>
+      <option value="#ffffff">Bílá</option>
+      <option value="#efe6d2">Papír</option>
+      <option value="#0a0620">Noční modrá</option>
+    </select>
     <label for="mg">Okraj stránky: <span id="mgv"></span> px</label>
     <input id="mg" type="range" min="0" max="90" value="28">
     <label for="gp">Mezera mezi panely: <span id="gpv"></span> px</label>
     <input id="gp" type="range" min="0" max="50" value="0">
-    <label for="sk">Šikmost komiksové geometrie: <span id="skv"></span> %</label>
-    <input id="sk" type="range" min="0" max="100" step="5" value="50">
     <label for="fw">Tloušťka rámu: <span id="fwv"></span> px</label>
     <input id="fw" type="range" min="0" max="24" value="10">
-  </details>
-
-  <details open>
-    <summary>Panel č. <span id="pn">1</span></summary>
-    <!-- Výběr panelu bez myši (Tab + Enter); aria-label = název pro čtečku obrazovky -->
-    <div class="nav">
-      <button id="prev" class="sm" aria-label="Předchozí panel">◀</button>
-      <button id="next" class="sm" aria-label="Další panel">▶</button>
     </div>
+  </section>
+
+  <section id="p-fotka" aria-label="Fotka" data-vyber hidden>
     <label for="f">Fotka (více souborů se vloží do dalších panelů)</label>
     <input id="f" type="file" accept="image/*" multiple>
     <!-- Výřez fotky: posun jde jen ve směru, kde fotka přesahuje panel (jinak je posuvník vypnutý) -->
@@ -224,24 +331,17 @@
       <div><label for="fy">Svisle: <span id="fyv"></span> %</label>
         <input id="fy" type="range" min="0" max="100" value="50"></div>
     </div>
+  </section>
 
-    <!-- Každý text panelu má vlastní obsah, písmo a velikost -->
-    <h3 class="sub">Titulek (nahoře)</h3>
-    <input id="ti" aria-label="Text titulku" placeholder="prázdné = bez titulku">
-    <div class="row">
-      <div><label for="fT">Písmo</label><select id="fT" class="fsel"></select></div>
-      <div><label for="tsT">Velikost: <span id="tsTv"></span> %</label>
-        <input id="tsT" type="range" min="50" max="200" step="5" value="100"></div>
+  <!-- Každý text panelu má vlastní obsah, písmo a velikost -->
+  <section id="p-text" aria-label="Text" data-vyber hidden>
+    <div class="zalozky">
+      <button data-dil="d-bubliny">Bubliny</button>
+      <button data-dil="d-titulek">Titulek</button>
+      <button data-dil="d-popisek">Popisek</button>
+      <button data-dil="d-pismo">Písmo</button>
     </div>
-
-    <h3 class="sub">Popisek (dole)</h3>
-    <textarea id="ca" rows="2" aria-label="Text popisku" placeholder="prázdné = bez popisku"></textarea>
-    <div class="row">
-      <div><label for="fC">Písmo</label><select id="fC" class="fsel"></select></div>
-      <div><label for="tsC">Velikost: <span id="tsCv"></span> %</label>
-        <input id="tsC" type="range" min="50" max="200" step="5" value="100"></div>
-    </div>
-
+    <div id="d-bubliny">
     <h3 class="sub">Bublina nebo zvuk <span id="bn">1</span> z <span id="bz">1</span></h3>
     <div class="nav">
       <button id="bPrev" class="sm" aria-label="Předchozí bublina">◀</button>
@@ -270,32 +370,26 @@
       <div><label for="tsB">Velikost: <span id="tsBv"></span> %</label>
         <input id="tsB" type="range" min="50" max="200" step="5" value="100"></div>
     </div>
-    <button id="all" class="sm wide">Písma a velikosti na všechny panely</button>
-  </details>
-
-  <details open>
-    <summary>Styl a barvy</summary>
-    <label for="sty">Styl</label>
-    <select id="sty">
-      <option value="mp" selected>Noir fotokomiks</option>
-      <option value="cyber">Cyberpunk komiks (neon)</option>
-      <option value="wd">Hacker glitch</option>
-    </select>
-    <!-- 0 % = jen filtr stylu, 100 % = původní fotka; mezi tím se obojí prolne -->
-    <label for="orig">Původní barvy fotek: <span id="origv"></span> %</label>
-    <input id="orig" type="range" min="0" max="100" step="5" value="0">
-    <label class="chk" id="stkw"><input id="stk" type="checkbox" checked> Nálepky a sprejový tag</label>
-    <div id="tagw"><label for="tag">Text sprejového tagu</label>
-      <input id="tag" value="GLITCH" maxlength="30" placeholder="prázdné = bez tagu"></div>
-    <label for="pal">Barvy</label>
-    <select id="pal"></select>
-    <div id="lvw"><label for="lv">Počet tónů: <span id="lvv"></span></label><input id="lv" type="range" min="3" max="8" value="5"></div>
-    <label for="ed" id="edl">Obrysy</label><input id="ed" type="range" min="0" max="100" value="55">
-    <label for="ht" id="htl">Rastr (halftone)</label><input id="ht" type="range" min="0" max="100" value="40">
-  </details>
-
-  <details open>
-    <summary>Texty</summary>
+    </div>
+    <div id="d-titulek">
+    <h3 class="sub">Titulek (nahoře)</h3>
+    <input id="ti" aria-label="Text titulku" placeholder="prázdné = bez titulku">
+    <div class="row">
+      <div><label for="fT">Písmo</label><select id="fT" class="fsel"></select></div>
+      <div><label for="tsT">Velikost: <span id="tsTv"></span> %</label>
+        <input id="tsT" type="range" min="50" max="200" step="5" value="100"></div>
+    </div>
+    </div>
+    <div id="d-popisek">
+    <h3 class="sub">Popisek (dole)</h3>
+    <textarea id="ca" rows="2" aria-label="Text popisku" placeholder="prázdné = bez popisku"></textarea>
+    <div class="row">
+      <div><label for="fC">Písmo</label><select id="fC" class="fsel"></select></div>
+      <div><label for="tsC">Velikost: <span id="tsCv"></span> %</label>
+        <input id="tsC" type="range" min="50" max="200" step="5" value="100"></div>
+    </div>
+    </div>
+    <div id="d-pismo">
     <label for="fnt">Výchozí písmo (pro texty s volbou „Výchozí“)</label>
     <select id="fnt">
       <option value="Courier Prime">Courier Prime – psací stroj</option>
@@ -308,34 +402,63 @@
       <option value="Space Mono">Space Mono – terminál</option>
       <option value="Orbitron">Orbitron – sci-fi (diakritika může chybět)</option>
     </select>
-  </details>
+    <button id="all" class="sm wide">Písma a velikosti na všechny panely</button>
+    </div>
+  </section>
+
+  <section id="p-styl" aria-label="Styl a barvy" hidden>
+    <div class="zalozky">
+      <button data-dil="d-styl">Styl a barvy</button>
+      <button data-dil="d-filtr">Filtr fotek</button>
+    </div>
+    <div id="d-styl">
+    <label for="sty">Styl</label>
+    <select id="sty">
+      <option value="mp" selected>Noir fotokomiks</option>
+      <option value="cyber">Cyberpunk komiks (neon)</option>
+      <option value="wd">Hacker glitch</option>
+    </select>
+    <label for="pal">Barvy</label>
+    <select id="pal"></select>
+    <label class="chk" id="stkw"><input id="stk" type="checkbox" checked> Nálepky a sprejový tag</label>
+    <div id="tagw"><label for="tag">Text sprejového tagu</label>
+      <input id="tag" value="GLITCH" maxlength="30" placeholder="prázdné = bez tagu"></div>
+    </div>
+    <div id="d-filtr">
+    <!-- 0 % = jen filtr stylu, 100 % = původní fotka; mezi tím se obojí prolne -->
+    <label for="orig">Původní barvy fotek: <span id="origv"></span> %</label>
+    <input id="orig" type="range" min="0" max="100" step="5" value="0">
+    <div id="lvw"><label for="lv">Počet tónů: <span id="lvv"></span></label><input id="lv" type="range" min="3" max="8" value="5"></div>
+    <label for="ed" id="edl">Obrysy</label><input id="ed" type="range" min="0" max="100" value="55">
+    <label for="ht" id="htl">Rastr (halftone)</label><input id="ht" type="range" min="0" max="100" value="40">
+    </div>
+  </section>
+
+  <section id="p-export" aria-label="Uložit a sdílet" hidden>
+    <h3 class="sub">Tato stránka (obrázek)</h3>
+    <div class="nav obal">
+      <button id="dl">Stáhnout PNG</button>
+      <button id="sdilet">Sdílet</button>
+    </div>
+    <h3 class="sub">Celý komiks (PDF)</h3>
+    <div class="nav obal">
+      <button id="pdf">Stáhnout PDF</button>
+      <button id="pdfSdilet">Sdílet PDF</button>
+    </div>
+  </section>
+
+  </div>
 </div>
 
-<div id="wrap">
-  <div id="okno">
-    <canvas id="cv" width="1080" height="1350"></canvas>
-    <textarea id="edt" hidden aria-label="Úprava textu v panelu"></textarea>
-  </div>
-  <div class="akce">
-    <button id="zpetB" class="sm" aria-label="Krok zpět" title="Krok zpět (Ctrl+Z)">↶</button>
-    <button id="vpredB" class="sm" aria-label="Krok vpřed" title="Krok vpřed (Ctrl+Shift+Z)">↷</button>
-    <button id="sPrev" class="sm" aria-label="Předchozí stránka">◀</button>
-    <span id="sInfo">1 / 1</span>
-    <button id="sNext" class="sm" aria-label="Další stránka">▶</button>
-  </div>
-  <div class="akce">
-    <button id="minus" class="sm" aria-label="Oddálit stránku">−</button>
-    <button id="plus" class="sm" aria-label="Přiblížit stránku">+</button>
-    <button id="ruka" class="sm" aria-pressed="false" aria-label="Posouvat stránku místo fotky" title="Posouvat stránku místo fotky">✋</button>
-    <button id="lupa" class="sm">Přiblížit panel</button>
-    <button id="novaB" class="sm" aria-label="Přidat bublinu" title="Přidat bublinu">+ 💬</button>
-    <button id="novyZ" class="sm" aria-label="Přidat zvuk" title="Přidat zvuk">+ 💥</button>
-    <button id="sdilet">Sdílet</button>
-    <button id="dl">Stáhnout PNG</button>
-  </div>
-  <small id="hint">Klik na panel = výběr. Ve vybraném panelu: tažení posouvá fotku nebo bublinu, kolečko myši přibližuje, klik na text ho upraví. Modrý puntík u bubliny přetáhni k postavě, tam bude mířit ocásek. U zvuku puntík otáčí a mění velikost. Ctrl + kolečko přibližuje celou stránku.</small>
-  <small id="info"></small>
-</div>
+<!-- Spodní lišta. Ikony jsou SVG: kresba zapsaná textem. V <path d="…"> znamená M x y = přesuň pero,
+     L nebo H/V = čára, Z = zavři tvar; malé písmeno počítá od předchozího bodu. Plátno ikony má 24×24. -->
+<nav class="lista" aria-label="Nastavení">
+  <button id="domuB"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v7H4zM14 4h6v4h-6zM14 12h6v8h-6zM4 15h6v5H4z"/></svg>Komiksy</button>
+  <button data-panel="p-stranky" aria-expanded="false" aria-controls="panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h11v14H8zM5 7v14h11"/></svg>Stránky</button>
+  <button data-panel="p-fotka" aria-expanded="false" aria-controls="panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM3 16l5-5 5 5 3-3 5 5"/><circle cx="16" cy="9" r="1.5"/></svg>Fotka</button>
+  <button data-panel="p-text" aria-expanded="false" aria-controls="panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v12h-9l-5 4v-4H4zM8 8h8M8 12h5"/></svg>Text</button>
+  <button data-panel="p-styl" aria-expanded="false" aria-controls="panel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c4 5 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 2-6 6-11zM12 17a3 3 0 0 0 3-3"/></svg>Styl</button>
+</nav>
 </div>
 
 <script>
@@ -351,12 +474,13 @@ let OX, OY, AW, AH;                             // počátek a rozměr plochy, v
 const cv = document.getElementById('cv');
 const ctx = cv.getContext('2d');
 const $ = id => document.getElementById(id);
+let doma = true;                                // true = je vidět úvodní obrazovka, false = editor (viz ukazDomu)
 
 // Nastaví velikost plátna podle zvoleného formátu
 function setFormat() {
   [W, H] = FORMATS[$('fmt').value];             // destrukturování: první prvek pole do W, druhý do H
   cv.width = W; cv.height = H;                  // změna rozměru plátna ho zároveň vymaže
-  $('info').textContent = `Výstup ${W}×${H} px`;
+  $('info').textContent = doma ? '' : `Výstup ${W}×${H} px`;   // podmínka ? když ano : když ne
 }
 // Přečte okraj, mezeru a rám z posuvníků a spočítá plochu pro panely.
 // Plocha je o půl mezery větší na každou stranu; panely se pak o půl mezery zmenší,
@@ -1034,20 +1158,21 @@ const pohled = { z: 1, sx: 0, sy: 0, x: 0, y: 0 };
 
 function nastavPohled() {
   const o = $('okno'), k = cv.clientWidth / W;   // clientWidth a offsetLeft transform neovlivní
-  const ow = o.clientWidth, oh = cv.clientHeight, v = pohled;
+  const ow = o.clientWidth, oh = o.clientHeight, v = pohled;
   if (rezim === 'panel') {
     const r = rects()[act], okraj = 8;           // kousek okolí nechat vidět
     const z = Math.min((ow - 2 * okraj) / (r.w * k), (oh - 2 * okraj) / (r.h * k));
     v.z = Math.max(1, Math.min(MAX_Z, z));
     v.sx = r.x + r.w / 2; v.sy = r.y + r.h / 2;
-  } else if (rezim === 'volny') {
+  }
+  if (rezim) {
     // stránka nesmí z okna ujet: půl okna v jednotkách stránky je nejmenší vzdálenost středu od kraje
     const mez = (stred, cela, pul) => 2 * pul >= cela ? cela / 2 : Math.max(pul, Math.min(cela - pul, stred));
     v.sx = mez(v.sx, W, ow / 2 / (k * v.z));
     v.sy = mez(v.sy, H, oh / 2 / (k * v.z));
   } else { v.z = 1; v.sx = W / 2; v.sy = H / 2; }
   v.x = rezim ? ow / 2 - cv.offsetLeft - v.sx * k * v.z : 0;
-  v.y = rezim ? oh / 2 - v.sy * k * v.z : 0;
+  v.y = rezim ? oh / 2 - cv.offsetTop - v.sy * k * v.z : 0;
   o.classList.toggle('lupa', !!rezim);           // !! převede text na true/false
   cv.style.transform = rezim ? `translate(${v.x}px, ${v.y}px) scale(${v.z})` : '';
   $('lupa').textContent = rezim ? 'Celá stránka' : 'Přiblížit panel';
@@ -1062,13 +1187,13 @@ function posunStranku(z, b, ex, ey) {
   const o = $('okno').getBoundingClientRect(), k = cv.clientWidth / W * z;
   pohled.z = z;
   pohled.sx = b.x + (o.width / 2 - (ex - o.left)) / k;
-  pohled.sy = b.y + (cv.clientHeight / 2 - (ey - o.top)) / k;
+  pohled.sy = b.y + (o.height / 2 - (ey - o.top)) / k;
   nastavPohled();
 }
 // Tlačítka − a +: zvětšení kolem středu okna
 function krokZ(nasobek) {
   const o = $('okno').getBoundingClientRect();
-  posunStranku(pohled.z * nasobek, { x: pohled.sx, y: pohled.sy }, o.left + o.width / 2, o.top + cv.clientHeight / 2);
+  posunStranku(pohled.z * nasobek, { x: pohled.sx, y: pohled.sy }, o.left + o.width / 2, o.top + o.height / 2);
 }
 $('plus').addEventListener('click', () => krokZ(1.5));
 $('minus').addEventListener('click', () => krokZ(1 / 1.5));
@@ -1084,14 +1209,76 @@ $('lupa').addEventListener('click', () => {
 });
 // Tlačítko Zpět na telefonu (volá ho MainActivity.kt). Zavře vždy jednu věc, od té nejsvrchnější.
 // Vrací true, když bylo co zavřít; false = aplikace se může opustit.
+// Pořadí: rozepsaný text → vysunutý panel → přiblížení → editor (návrat na seznam komiksů) → konec aplikace.
 function zpet() {
   if (upravuji) { zavriEditor(); return true; }
-  if (!rezim && !ruka) return false;
-  rezim = ''; nastavRuku(false);
-  nastavPohled();
+  if (doma) return false;
+  if (otevreny) { ukazPanel(''); return true; }
+  if (rezim || ruka) {
+    rezim = ''; nastavRuku(false);
+    nastavPohled();
+    return true;
+  }
+  if (!db) return false;                         // bez databáze seznam komiksů není
+  ukazDomu();
   return true;
 }
-window.addEventListener('resize', nastavPohled);   // otočení telefonu, vysunutí klávesnice
+// Místo pro komiks se mění otočením telefonu, klávesnicí i vysunutím panelu. ResizeObserver hlídá přímo
+// velikost prvku #okno, takže zachytí všechny tři případy (událost resize okna by o panelu nevěděla).
+new ResizeObserver(() => nastavPohled()).observe($('okno'));
+
+// ===== Spodní lišta a vysunutý panel =====
+let otevreny = '';                               // id sekce, která je v panelu vidět; '' = panel je zavřený
+// [data-panel] = všechny prvky s tímto atributem; [...x] z nich udělá obyčejné pole
+const ikony = [...document.querySelectorAll('[data-panel]')];
+
+// Ukáže v panelu sekci id a ostatní schová; '' panel zavře
+function ukazPanel(id) {
+  otevreny = id;
+  $('panel').hidden = !id;
+  ikony.forEach(b => b.setAttribute('aria-expanded', b.dataset.panel === id));   // podle toho CSS obarví ikonu
+  if (!id) return;
+  document.querySelectorAll('.obsah > section').forEach(s => s.hidden = s.id !== id);
+  $('panelH').textContent = $(id).getAttribute('aria-label');
+  $('vyber').hidden = !('vyber' in $(id).dataset);   // výběr panelu komiksu jen tam, kde na něm záleží
+  document.querySelector('.obsah').scrollTop = 0;
+  vystredStranu();                               // ve skrytém pásu stránek posunout nejde, proto až teď
+}
+// Druhé klepnutí na stejnou ikonu panel zavře
+ikony.forEach(b => b.addEventListener('click', () => ukazPanel(otevreny === b.dataset.panel ? '' : b.dataset.panel)));
+$('zavri').addEventListener('click', () => ukazPanel(''));
+
+// Záložky: v každé skupině zmáčkne jednu a ukáže její díl
+document.querySelectorAll('.zalozky').forEach(skupina => {
+  const tlacitka = [...skupina.children];
+  const vyber = zvolene => {
+    tlacitka.forEach(t => {
+      t.setAttribute('aria-pressed', t === zvolene);
+      $(t.dataset.dil).hidden = t !== zvolene;
+    });
+    document.querySelector('.obsah').scrollTop = 0;
+    vystredStranu();
+  };
+  tlacitka.forEach(t => t.addEventListener('click', () => vyber(t)));
+  vyber(tlacitka[0]);                            // na začátku první záložka
+});
+
+// ===== Přepínání úvodní obrazovky a editoru =====
+function ukazEditor() {
+  doma = false;
+  document.querySelector('.app').classList.remove('doma');   // co je vidět, určí CSS podle třídy
+  $('info').textContent = `Výstup ${W}×${H} px`;
+}
+const ukazDomu = () => zaSebou(async () => {
+  document.activeElement.blur();                 // schovat klávesnici telefonu
+  const ulozeno = await uloz();                  // napřed uložit, seznam se čte z databáze
+  await vypisKomiksy();
+  doma = true;
+  ukazPanel('');
+  document.querySelector('.app').classList.add('doma');
+  if (ulozeno) $('info').textContent = '';       // jinak nechat hlášení, že se uložit nepovedlo
+}).catch(ohlas);
+$('domuB').addEventListener('click', ukazDomu);
 
 // ===== Úprava textu přímo v náhledu =====
 // Pole #edt leží nad textem. Každou změnu přepíše do formuláře, a ten se postará o zbytek.
@@ -1123,12 +1310,12 @@ function umistiEditor() {
     m = { x: r.sx + b.bx * r.sw - w / 2, y: r.sy + b.by * r.sh - h / 2, w, h };
   }
   mistoEditoru = m;
-  const sirka = $('okno').clientWidth, vyska = cv.clientHeight;
+  const sirka = $('okno').clientWidth, vyska = $('okno').clientHeight;
   const w = Math.min(sirka, Math.max(180, m.w * k)), h = Math.max(upravuji === 'ca' ? 62 : 40, m.h * k);
   const mez = (v, max) => Math.max(0, Math.min(max, v));   // nenechat pole vyčnívat z okna
   el.style.width = w + 'px'; el.style.height = h + 'px';
   el.style.left = mez(cv.offsetLeft + pohled.x + m.x * k, sirka - w) + 'px';
-  el.style.top = mez(pohled.y + m.y * k, vyska - h) + 'px';
+  el.style.top = mez(cv.offsetTop + pohled.y + m.y * k, vyska - h) + 'px';
 }
 $('edt').addEventListener('input', () => {
   const pole = $(upravuji);
@@ -2366,13 +2553,18 @@ function ukazStrany() {
     if (i !== strana) b.removeAttribute('aria-current');
     else if (!b.hasAttribute('aria-current')) {
       b.setAttribute('aria-current', 'page');
-      pas.scrollLeft = b.offsetLeft - pas.offsetLeft - (pas.clientWidth - b.offsetWidth) / 2;   // otevřenou doprostřed
+      vystredStranu();
     }
   });
   $('sInfo').textContent = `${strana + 1} / ${stranky.length}`;
   $('sPrev').disabled = $('sVlevo').disabled = strana === 0;
   $('sNext').disabled = $('sVpravo').disabled = strana === stranky.length - 1;
   $('sMinus').disabled = stranky.length < 2;     // komiks má vždy aspoň jednu stránku
+}
+// Posune pás tak, aby otevřená stránka byla uprostřed
+function vystredStranu() {
+  const pas = $('strany'), b = pas.querySelector('[aria-current=page]');
+  if (b) pas.scrollLeft = b.offsetLeft - pas.offsetLeft - (pas.clientWidth - b.offsetWidth) / 2;
 }
 const jdiNaStranu = i => zaSebou(async () => {
   zaznamenej();
@@ -2536,7 +2728,6 @@ async function vypisKomiksy() {
     const [otevrit, smazat] = li.querySelectorAll('button');
     otevrit.setAttribute('aria-label', 'Otevřít ' + jmeno(k));
     smazat.setAttribute('aria-label', 'Smazat ' + jmeno(k));
-    otevrit.disabled = k.id === komiks.id;
     otevrit.addEventListener('click', () => otevriKomiks(k.id));
     // Smazaný komiks už vrátit nejde, proto až na druhé klepnutí; po 4 sekundách si to tlačítko rozmyslí
     let potvrdit = 0;
@@ -2568,14 +2759,18 @@ async function ulozNeboSkonci() {
   if (!await uloz()) throw new Error('rozdělaný komiks se nepodařilo uložit, zůstává otevřený');
 }
 const otevriKomiks = id => zaSebou(async () => {
+  if (id === komiks.id) { ukazEditor(); return; }   // už je načtený, stačí se k němu vrátit
   await ulozNeboSkonci();
   const k = await slib(db.transaction('komiksy').objectStore('komiksy').get(id));
   if (!k) throw new Error('komiks v databázi není');
+  ukazEditor();                                  // napřed ukázat, aby hlášení o chybějících fotkách zůstalo
   await vymenKomiks(k);
 }).catch(ohlas);
 $('novyK').addEventListener('click', () => zaSebou(async () => {
   await ulozNeboSkonci();
-  await vymenKomiks(novyKomiks(`Komiks ${(await nactiKomiksy()).length + 1}`));
+  const k = novyKomiks(`Komiks ${(await nactiKomiksy()).length + 1}`);
+  ukazEditor();
+  await vymenKomiks(k);
 }).catch(ohlas));
 const smazKomiks = id => zaSebou(async () => {
   if (id === komiks.id) {                        // otevřený: napřed přejít na jiný, nebo začít prázdný
@@ -2621,7 +2816,8 @@ async function start() {
     zprava = 'Ukládání nefunguje, po zavření stránky se práce ztratí.';
     console.warn('Databáze:', e);
   }
-  $('mojeKomiksy').hidden = !db;                 // bez databáze není z čeho vybírat
+  $('domuB').hidden = !db;                       // bez databáze není z čeho vybírat → rovnou editor
+  if (!db) ukazEditor();
   if (zprava) $('info').textContent = zprava;
   hlasFotky(spatne);
   pripraveno = true;                             // teprve teď povolit ukládání
