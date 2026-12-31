@@ -1,0 +1,112 @@
+# Přeloží InkFrame na počítači GitHubu a připraví vydání (release) s podepsaným APK.
+#
+# YAML ve třech větách: "klíč: hodnota" je položka slovníku (dict v Pythonu), "- " začíná položku seznamu.
+# Co do čeho patří, určuje odsazení mezerami, tabulátor se použít nesmí.
+# Svislítko "|" znamená, že následuje text na více řádků, tady příkazy pro bash.
+
+name: Vydání APK                     # jméno, které uvidíš na GitHubu v záložce Actions
+
+# Kdy se má spustit. workflow_dispatch = jen ručně tlačítkem "Run workflow", nikdy samo.
+on:
+  workflow_dispatch:
+
+# Práva dočasného přístupu, který GitHub tomuto běhu vydá. Zápis je potřeba k založení vydání.
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04            # čistý virtuální počítač s Linuxem a Android SDK, po skončení zanikne
+    timeout-minutes: 30              # pojistka, kdyby se překlad zasekl
+
+    # Všechny příkazy "run" se spouštějí v této složce
+    defaults:
+      run:
+        working-directory: komiks-android
+
+    # Kroky jdou po sobě. Když jeden skončí chybou, další se už nespustí.
+    # uses = hotový krok od někoho jiného (za @ je jeho verze), with = jeho parametry, run = vlastní příkazy.
+    steps:
+      - name: Stáhnout repozitář
+        uses: actions/checkout@v7
+
+      - name: Připravit Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Připravit Javu
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin      # Java má víc výrobců, Temurin je volně dostupná
+          java-version: 21
+
+      # Kontrola před dlouhým překladem, ať se chyba ukáže hned.
+      - name: Zjistit verzi
+        env:
+          GH_TOKEN: ${{ github.token }}      # tím se nástroj gh přihlásí
+        run: |
+          # sed vytáhne text v uvozovkách z řádku: versionName "1.0"
+          VERZE=$(sed -n 's/^ *versionName "\(.*\)"$/\1/p' android/app/build.gradle)
+          echo "Verze: $VERZE"
+
+          # Existuje už vydání s touto značkou? true = koncept, false = zveřejněné.
+          # Když žádné není, gh skončí chybou a příkaz za || (nebo) dosadí "neni".
+          KONCEPT=$(gh release view "v$VERZE" --json isDraft --jq .isDraft 2> /dev/null || echo neni)
+          echo "Koncept: $KONCEPT"
+          if [ "$KONCEPT" = false ]; then
+            echo "::error::Verze $VERZE už je zveřejněná. Zvyš versionCode i versionName v build.gradle."
+            exit 1                           # cokoli jiného než 0 znamená chybu, jako return v main()
+          fi
+
+          # Každý krok běží ve vlastním shellu. Co se zapíše do $GITHUB_ENV, uvidí i další kroky.
+          echo "VERZE=$VERZE" >> "$GITHUB_ENV"
+          echo "KONCEPT=$KONCEPT" >> "$GITHUB_ENV"
+
+      - name: Zkopírovat editor do projektu
+        run: |
+          npm ci
+          npm run priprav
+
+      # ${{ … }} doplní GitHub ještě před spuštěním. Hodnoty secrets jsou uložené šifrovaně
+      # v nastavení repozitáře a ve výpisu běhu se místo nich objeví ***.
+      # Dostane je jen tenhle krok, ostatní je nevidí.
+      - name: Přeložit a podepsat
+        env:
+          PODPIS_KLIC: ${{ secrets.PODPIS_KLIC }}
+          PODPIS_HESLO: ${{ secrets.PODPIS_HESLO }}
+          PODPIS_ALIAS: ${{ secrets.PODPIS_ALIAS }}
+          PODPIS_SOUBOR: ${{ runner.temp }}/klic.keystore     # čte ho android/app/build.gradle
+        run: |
+          # -z = "je prázdné"; || = "nebo"
+          if [ -z "$PODPIS_KLIC" ] || [ -z "$PODPIS_HESLO" ] || [ -z "$PODPIS_ALIAS" ]; then
+            echo "::error::Chybí PODPIS_KLIC, PODPIS_HESLO nebo PODPIS_ALIAS. Postup je v POSTUP.md, část 7."
+            exit 1
+          fi
+
+          # Secret umí jen text, proto je klíč uložený v base64. Tady se z něj stane zase soubor.
+          echo "$PODPIS_KLIC" | base64 --decode > "$PODPIS_SOUBOR"
+          trap 'rm -f "$PODPIS_SOUBOR"' EXIT     # smazat klíč na konci kroku, i když překlad selže
+
+          cd android
+          ./gradlew assembleRelease              # assemble = sestavit APK, Release = verze k vydání
+
+      - name: Zkontrolovat podpis
+        run: |
+          mv android/app/build/outputs/apk/release/app-release.apk "InkFrame-$VERZE.apk"
+          # Bez platného podpisu skončí apksigner chybou. Vypsaný otisk SHA-256 musí být u každé verze stejný.
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "InkFrame-$VERZE.apk"
+
+      # Koncept vidíš jen ty. Stáhneš APK, vyzkoušíš a teprve pak klikneš na Publish release.
+      # Značka (tag) v Gitu vznikne až při zveřejnění, na commitu z --target, tedy na tom, ze kterého je APK.
+      # Zpětné lomítko na konci řádku znamená, že příkaz pokračuje na dalším.
+      - name: Přiložit APK ke konceptu vydání
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$KONCEPT" = neni ]; then
+            gh release create "v$VERZE" --draft --title "InkFrame $VERZE" --notes "Popis doplň tady."
+          fi
+          # Název ani popis konceptu se nemění. --clobber = přepsat APK, které tu zůstalo z minulého pokusu.
+          gh release edit "v$VERZE" --target "$GITHUB_SHA"
+          gh release upload "v$VERZE" "InkFrame-$VERZE.apk" --clobber
