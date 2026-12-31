@@ -55,4 +55,5 @@ Soubor: `komiks_editor.html`
 - [ ] **8. Rychlejší filtry přes WebGL**
   - Problém: filtry počítá procesor pixel po pixelu v JavaScriptu.
   - Návrh: přepsat je do shaderů, které počítá grafická karta. Současný výpočet nechat jako zálohu.
+  - Stav: naprogramováno a porovnáno s původním výpočtem v počítači. Zbývá vyzkoušet plynulost na telefonu.
   - Hotovo, když: posuvníky filtrů reagují plynule i na telefonu a výsledek vypadá stejně jako dřív.

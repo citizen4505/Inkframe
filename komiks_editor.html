@@ -575,6 +575,7 @@ const hash = (x, y) => {
 // Stav panelů: fotka, zpracovaná fotka, texty, poloha bubliny (v podílech panelu)
 // fotka = klíč původního souboru fotky; samotný soubor je v mapě bloby a v databázi
 // fz/fx/fy = výřez: přiblížení v % (100 = fotka panel právě zakryje) a posun 0..100 % (50 = střed)
+// styled = fotka po filtru, orez = výřez před filtrem (viz pamatovanyOrez); obojí jde kdykoli spočítat znovu
 const panels = [];
 // ti/ca = titulek a popisek; tsT/tsC = velikosti v %; fT/fC = písmo ('' = výchozí podle stylu)
 // bubliny = seznam bublin, poslední leží navrchu; vyb = index vybrané bubliny, tu ukazuje formulář
@@ -588,7 +589,7 @@ const jeZvuk = b => b.druh === 'zvuk';
 // Panel má v seznamu vždy aspoň jednu bublinu; prázdná se nekreslí
 // Kulaté závorky kolem { … }: bez nich by šipková funkce brala složené závorky jako své tělo, ne jako objekt
 const novyPanel = () => ({
-  img: null, styled: null, fotka: '', fz: 100, fx: 50, fy: 50,
+  img: null, styled: null, orez: null, fotka: '', fz: 100, fx: 50, fy: 50,
   ti: '', ca: '', tsT: 100, tsC: 100, fT: '', fC: '', bubliny: [bublina()], vyb: 0
 });
 const P = i => panels[i] || (panels[i] = novyPanel());
@@ -1335,14 +1336,279 @@ function vyrez(img, w, h, v) {
   return { x: (w - dw) * (v.fx / 100), y: (h - dh) * (v.fy / 100), dw, dh };   // { dw } = zkratka za { dw: dw }
 }
 // Nakreslí výřez fotky na nové plátno w×h; vrací plátno i jeho kontext
-function cover(img, w, h, v) {
+// cteSe = pixely bude číst procesor (getImageData) → plátno v běžné paměti; false = může ležet na grafické kartě
+function cover(img, w, h, v, cteSe = true) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const o = c.getContext('2d', { willReadFrequently: true });
+  const o = c.getContext('2d', { willReadFrequently: cteSe });
   const k = vyrez(img, w, h, v);
   o.drawImage(img, k.x, k.y, k.dw, k.dh);
   return { c, o };
 }
 
+// ===== Filtry na grafické kartě (WebGL 2) =====
+// Stejné filtry jako noir(), glitch() a filterPhoto() níž, jen je počítá grafická karta (GPU). Procesor prochází
+// pixely jeden po druhém, GPU jich počítá stovky najednou. Když WebGL není nebo selže, použije se výpočet na
+// procesoru. Kdo změní vzorec tady, musí ho změnit i tam, jinak se obě cesty rozejdou.
+//
+// Shader = program pro GPU v jazyce GLSL. Vypadá jako C, ale chybí v něm ukazatele, dynamická paměť i řetězce. Slovníček:
+//   main()               spustí se zvlášť pro každý pixel; smyčky přes x a y proto v shaderu nejsou
+//   uniform              vstup z JavaScriptu, pro všechny pixely stejný (jako globální const)
+//   out vec4 vysledek    výstup: barva tohoto pixelu
+//   vec3, vec4, ivec2    vektory: 3 nebo 4 floaty, 2 inty. Složky: .x .y .z .w, u barev .r .g .b .a
+//   barva.rgb * 0.5      operátory pracují po složkách, takže odpadá smyčka přes R, G, B
+//   vec3(1.0)            konstruktor, (1.0, 1.0, 1.0). Čísla s tečkou: int se na float sám převede jen někdy
+//   sampler2D            textura = obrázek v paměti GPU
+//   texelFetch(t, b, 0)  přečte pixel na celočíselných souřadnicích b (0 = plná velikost); barvy vrací v 0..1
+//   clamp(x, a, b)       omezí x na a..b;  mix(a, b, f) = a + (b - a) * f;  dot(a, b) = skalární součin
+//
+// Text shaderu je v obrácených apostrofech (template literal): smí mít víc řádků a ${…} do něj vloží jiný text.
+
+// Vertex shader určuje, kam se kreslí. Stačí jeden trojúhelník větší než plátno, přesahující rohy GPU ořízne.
+// gl_VertexID je pořadí vrcholu 0, 1, 2 → body (-1,-1), (3,-1), (-1,3); viditelná plocha je -1..1.
+const GLSL_VRCHOLY = `#version 300 es
+void main() {
+  gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
+}`;
+
+// Společný začátek fragment shaderů (ty počítají barvu). #version musí být úplně první řádek.
+const GLSL_ZACATEK = `#version 300 es
+precision highp float;             // 32bitový float; menší přesnost by rozhodila rastr
+precision highp int;
+uniform sampler2D foto;            // oříznutá fotka
+uniform ivec2 rozmer;              // její šířka a výška
+uniform int vyskaPlatna;
+out vec4 vysledek;
+
+// Souřadnice počítaného pixelu. gl_FragCoord má y = 0 dole, obrázek nahoře, proto se y převrací.
+ivec2 bod() { return ivec2(int(gl_FragCoord.x), vyskaPlatna - 1 - int(gl_FragCoord.y)); }
+
+// Jas 0..1. Váhy jsou celá čísla: součet do 255 000 se do floatu vejde přesně, desetinné váhy by se zaokrouhlily.
+float jas(vec3 c) { return dot(floor(c * 255.0 + 0.5), vec3(299.0, 587.0, 114.0)) / 255000.0; }
+
+// Barva v rozsahu 0..255 → výstup. Prohlížeč čeká barvu už vynásobenou průhledností (premultiplied alpha).
+void zapis(vec3 c, float a) { vysledek = vec4(clamp(c / 255.0, 0.0, 1.0) * a, a); }
+`;
+
+// Gradient mapa pro cyberpunk a glitch: jas → posterizace na n tónů → barva mezi čtyřmi barvami palety
+const GLSL_MAPA = `
+uniform vec3 barvy[4];             // pole jako v C, délka musí být známá předem
+uniform float n;
+vec3 mapa(float l) {
+  // 1e-6: jas přesně na hranici tónů by float mohl zaokrouhlit pod ni
+  float seg = min(1.0, floor(l * n + 1e-6) / (n - 1.0)) * 3.0;
+  int k = min(2, int(seg));        // int() ořízne desetinnou část jako (int) v C
+  return mix(barvy[k], barvy[k + 1], seg - float(k));
+}`;
+
+const SHADERY = {                                // klíč = hodnota nabídky stylu
+  mp: GLSL_ZACATEK + `
+uniform sampler2D zrno;            // předpočítaná funkce hash(x, y)
+uniform vec3 stiny, svetla;
+uniform float kontrast, silaZrna;
+void main() {
+  ivec2 b = bod();
+  vec4 f = texelFetch(foto, b, 0);
+  float l = clamp((jas(f.rgb) - 0.5) * (1.0 + 1.8 * kontrast) + 0.5 - 0.06 * kontrast, 0.0, 1.0);
+  l = pow(l, 1.15);
+  vec2 d = (vec2(b) / vec2(rozmer) - 0.5) * 2.0;                     // -1..1 od středu
+  float vinetace = 1.0 - 0.55 * min(1.0, dot(d, d) / 2.0);           // dot(d, d) = d.x² + d.y²
+  float sum = (texelFetch(zrno, b, 0).r - 0.5) * silaZrna * 70.0;
+  vec3 ton = mix(stiny, svetla, l);
+  zapis((ton * 0.82 + f.rgb * 255.0 * 0.18 * (0.4 + l)) * vinetace + sum, f.a);
+}`,
+
+  cyber: GLSL_ZACATEK + GLSL_MAPA + `
+uniform float obrys, rastr, bunka;
+// Jas po kontrastu v bodě b + (dx, dy)
+float lum(ivec2 b, int dx, int dy) {
+  return clamp((jas(texelFetch(foto, b + ivec2(dx, dy), 0).rgb) - 0.5) * 1.5 + 0.55, 0.0, 1.0);
+}
+void main() {
+  ivec2 b = bod();
+  float l = lum(b, 0, 0);
+  vec3 c = mapa(l);
+  if (rastr > 0.0) {                                                 // tečky ve 45°
+    // mod() vrací pro záporná čísla kladný zbytek, na rozdíl od % v C a JavaScriptu
+    vec2 u = mod(vec2(b.x + b.y, b.x - b.y) * 0.7071, bunka) - bunka / 2.0;
+    if (length(u) < (1.0 - l) * bunka * 0.7) c *= 1.0 - rastr * 0.65;
+  }
+  if (obrys > 0.0 && b.x > 0 && b.y > 0 && b.x < rozmer.x - 1 && b.y < rozmer.y - 1) {   // obrysy (Sobel)
+    float lh = lum(b, -1, -1), ph = lum(b, 1, -1), ld = lum(b, -1, 1), pd = lum(b, 1, 1);   // rohy: levý horní, pravý horní…
+    float gx = -lh - 2.0 * lum(b, -1, 0) - ld + ph + 2.0 * lum(b, 1, 0) + pd;
+    float gy = -lh - 2.0 * lum(b, 0, -1) - ph + ld + 2.0 * lum(b, 0, 1) + pd;
+    if (length(vec2(gx, gy)) > 1.3 - obrys) c = vec3(0.0);
+  }
+  zapis(c, texelFetch(foto, b, 0).a);
+}`,
+
+  wd: GLSL_ZACATEK + GLSL_MAPA + `
+uniform int posun[64];             // o kolik px se posune každý pruh
+uniform int vyskaPruhu, rozjezd, ctverec, pocetBloku;
+uniform ivec4 bloky[6];            // rozpixelované obdélníky: x, y, šířka, výška
+uniform float radky;
+// Barva z gradient mapy; x mimo obrázek se vezme z kraje. floor(… + 0.5) = zaokrouhlení na celé číslo jako na procesoru
+vec3 zdroj(int x, int y) {
+  float l = jas(texelFetch(foto, ivec2(clamp(x, 0, rozmer.x - 1), y), 0).rgb);
+  return floor(mapa(clamp((l - 0.5) * 1.4 + 0.5, 0.0, 1.0)) + 0.5);
+}
+void main() {
+  ivec2 b = bod(), m = b;
+  // Procesor kopíruje roh každé buňky do jejích pixelů. Shader do cizích pixelů psát neumí, a tak se ptá opačně:
+  // odkud má barva tohoto pixelu přijít? Od posledního bloku k prvnímu, protože pozdější blok překrývá dřívější.
+  for (int k = pocetBloku - 1; k >= 0; k--) {
+    ivec2 d = m - bloky[k].xy;
+    if (d.x >= 0 && d.y >= 0 && d.x < bloky[k].z && d.y < bloky[k].w)
+      m = bloky[k].xy + d / ctverec * ctverec;                       // celočíselné dělení → levý horní roh buňky
+  }
+  int x = m.x - posun[m.y / vyskaPruhu];
+  vec3 c = vec3(zdroj(x + rozjezd, m.y).r, zdroj(x, m.y).g, zdroj(x - rozjezd, m.y).b);   // RGB split
+  if (m.y % 4 == 0) c *= 1.0 - radky * 0.6;                          // řádky monitoru
+  zapis(c, texelFetch(foto, b, 0).a);
+}`
+};
+
+const glPlatno = document.createElement('canvas');   // společné plátno, hotový panel se z něj hned kopíruje
+let gpu = null;                                  // null = ještě nezkoušeno, false = nejde, jinak { gl, programy, … }
+
+// Systém může aplikaci grafickou kartu kdykoli vzít, třeba když je dlouho na pozadí. S ní zmizí i plátna, která
+// na ní ležela, proto se zahodí i uložené výřezy a všechno se spočítá znovu.
+function poZmeneGpu(stav) {
+  gpu = stav;
+  panels.forEach(p => p && (p.orez = null));
+  inval(); naplanujRender();
+}
+glPlatno.addEventListener('webglcontextlost', e => {
+  e.preventDefault();                            // bez toho by prohlížeč kontext už nikdy neobnovil
+  poZmeneGpu(false);                             // zatím počítá procesor
+});
+glPlatno.addEventListener('webglcontextrestored', () => poZmeneGpu(null));   // null → při kreslení se připraví znovu
+
+// Připraví WebGL při prvním použití; vrací false, když nejde
+function pripravGpu() {
+  if (gpu !== null) return gpu;
+  const gl = glPlatno.getContext('webgl2', {
+    antialias: false, depth: false,
+    failIfMajorPerformanceCaveat: true           // když by GPU jen napodoboval procesor, WebGL nechceme
+  });
+  if (!gl || gl.isContextLost()) return gpu = false;   // přiřazení je výraz: nastaví gpu a zároveň vrátí false
+  gl.disable(gl.DITHER);                         // žádné rozptylování barev, výsledek má být přesný
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);        // řádky textury zrna leží v paměti těsně za sebou
+  // Textura bez vyhlazování. Jednotka = číslovaná zásuvka: 0 = fotka, 1 = zrno.
+  const textura = jednotka => {
+    gl.activeTexture(gl.TEXTURE0 + jednotka);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    for (const filtr of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, filtr, gl.NEAREST);
+    for (const osa of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, osa, gl.CLAMP_TO_EDGE);
+  };
+  textura(0); textura(1);
+  return gpu = { gl, programy: {}, zrnoW: 0, zrnoH: 0 };
+}
+
+// Přeloží shader stylu, stejně jako kompilátor a linker v C. Překládá ho až ovladač v telefonu, a jen jednou.
+function programStylu(styl) {
+  const { gl, programy } = gpu;
+  if (programy[styl]) return programy[styl];
+  const prog = gl.createProgram();
+  for (const [druh, text] of [[gl.VERTEX_SHADER, GLSL_VRCHOLY], [gl.FRAGMENT_SHADER, SHADERY[styl]]]) {
+    const s = gl.createShader(druh);
+    gl.shaderSource(s, text); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error('shader: ' + gl.getShaderInfoLog(s));
+    gl.attachShader(prog, s);
+  }
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('program: ' + gl.getProgramInfoLog(prog));
+  // Adresa uniformu podle jména; hledání je pomalé, a tak se výsledek pamatuje
+  const adresy = {};
+  const u = jmeno => adresy[jmeno] ??= gl.getUniformLocation(prog, jmeno);   // ??= přiřadí, jen když tam nic není
+  return programy[styl] = { prog, u };
+}
+
+// Zrno: float v GPU nemá na sin(…) * 43758 dost přesnosti a zrno by vyšlo jiné. Proto ho jednou spočítá
+// procesor pro celou stránku a uloží do textury s jedním bajtem na pixel.
+function pripravZrno(w, h) {
+  if (w <= gpu.zrnoW && h <= gpu.zrnoH) return;
+  const { gl } = gpu, sw = Math.max(w, W, gpu.zrnoW), sh = Math.max(h, H, gpu.zrnoH);
+  const data = new Uint8Array(sw * sh);
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) data[y * sw + x] = Math.round(hash(x, y) * 255);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, sw, sh, 0, gl.RED, gl.UNSIGNED_BYTE, data);   // R8 = jen červený kanál, 8 bitů
+  gpu.zrnoW = sw; gpu.zrnoH = sh;
+}
+
+// Výřez fotky, který si panel pamatuje: posuvníky filtrů ho nemění, takže se nemusí pokaždé kreslit znovu
+function pamatovanyOrez(img, w, h, v) {
+  const klic = [w, h, v.fz, v.fx, v.fy].join();  // join() spojí pole do textu "540,675,100,50,50"
+  if (!v.orez || v.orez.img !== img || v.orez.klic !== klic) v.orez = { img, klic, c: cover(img, w, h, v, false).c };
+  return v.orez.c;
+}
+
+// Fotka upravená filtrem na GPU, nebo null, když to nejde (pak ji spočítá filterPhoto na procesoru)
+function filtrGpu(img, w, h, v) {
+  try {
+    if (!pripravGpu()) return null;
+    const { gl } = gpu, styl = $('sty').value, { prog, u } = programStylu(styl);
+    // Plátno jen roste: každá změna velikosti znamená novou paměť na GPU
+    if (glPlatno.width < w) glPlatno.width = w;
+    if (glPlatno.height < h) glPlatno.height = h;
+    gl.viewport(0, glPlatno.height - h, w, h);   // kreslí se do levého horního rohu (y se měří odspodu)
+    gl.useProgram(prog);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pamatovanyOrez(img, w, h, v));
+
+    // Hodnoty uniformů. Přípona říká typ: 1i = int, 2i = ivec2, 1f = float, 3fv = pole vec3, 4iv = pole ivec4
+    gl.uniform1i(u('foto'), 0);                  // číslo zásuvky s texturou
+    gl.uniform2i(u('rozmer'), w, h);
+    gl.uniform1i(u('vyskaPlatna'), glPlatno.height);
+    const pal = $('pal').value, ed = +$('ed').value / 100, ht = +$('ht').value / 100;
+    if (styl === 'mp') {
+      pripravZrno(w, h);
+      gl.uniform1i(u('zrno'), 1);
+      gl.uniform3fv(u('stiny'), hex(NPAL[pal].sh)); gl.uniform3fv(u('svetla'), hex(NPAL[pal].hi));
+      gl.uniform1f(u('kontrast'), ed); gl.uniform1f(u('silaZrna'), ht);
+    } else {
+      const barvy = styl === 'wd' ? WPAL[pal].c : PAL[pal];
+      gl.uniform3fv(u('barvy'), barvy.flatMap(hex));   // čtyři trojice za sebou = 12 čísel
+      gl.uniform1f(u('n'), +$('lv').value);
+      if (styl === 'wd') nastavGlitch(gl, u, w, h, ed, ht);
+      else {
+        gl.uniform1f(u('obrys'), ed); gl.uniform1f(u('rastr'), ht);
+        gl.uniform1f(u('bunka'), Math.max(5, 9 * Math.min(1, w / 1000)));
+      }
+    }
+    gl.drawArrays(gl.TRIANGLES, 0, 3);           // tři vrcholy = jeden trojúhelník; teprve tady GPU počítá
+
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d').drawImage(glPlatno, 0, 0, w, h, 0, 0, w, h);
+    // Chyby WebGL samy výjimku nevyhodí, musí se na ně zeptat. Hlásí se tu i právě ztracený kontext.
+    const chyba = gl.getError();
+    if (chyba !== gl.NO_ERROR) throw new Error('WebGL chyba ' + chyba);
+    return c;
+  } catch (e) {
+    console.warn('Filtry počítá procesor:', e);
+    gpu = false;
+    return null;
+  }
+}
+// Náhodné posuny a obdélníky pro hacker glitch: je jich pár, spočítá je procesor stejně jako v glitch()
+function nastavGlitch(gl, u, w, h, sila, radky) {
+  const pruh = Math.max(4, Math.round(h / 55));  // pruhů vyjde nejvýš 62, pole posun[64] v shaderu tedy stačí
+  const posun = Array.from({ length: Math.ceil(h / pruh) }, (_, b) =>
+    hash(b, 7) < sila * 0.3 ? Math.round((hash(b, 13) - 0.5) * w * 0.15 * sila) : 0);
+  const bloky = [];
+  for (let k = 0; k < Math.round(sila * 6); k++) {
+    const bw = Math.round(w * (0.08 + hash(k, 1) * 0.22)), bh = Math.round(h * (0.03 + hash(k, 2) * 0.08));
+    bloky.push(Math.round(hash(k, 3) * (w - bw)), Math.round(hash(k, 4) * (h - bh)), bw, bh);
+  }
+  gl.uniform1iv(u('posun'), posun);
+  gl.uniform1i(u('vyskaPruhu'), pruh);
+  gl.uniform1i(u('rozjezd'), Math.round(sila * 12 * Math.max(0.5, w / 1000)));
+  gl.uniform1i(u('ctverec'), Math.max(6, Math.round(w / 70)));
+  gl.uniform1i(u('pocetBloku'), bloky.length / 4);
+  if (bloky.length) gl.uniform4iv(u('bloky'), bloky);   // prázdné pole by WebGL odmítlo
+  gl.uniform1f(u('radky'), radky);
+}
+
+// ===== Tytéž filtry na procesoru (záloha, když WebGL nejde) =====
 // Styl Noir fotokomiks: odbarvená fotka s tónováním, kontrastem, vinětací a filmovým zrnem
 function noir(img, w, h, v) {
   const { c, o } = cover(img, w, h, v);
@@ -1423,11 +1689,12 @@ function glitch(img, w, h, v) {
 function stylize(img, w, h, v) {
   const mix = +$('orig').value / 100;            // 0..1 = podíl původních barev
   if (mix >= 1) return cover(img, w, h, v).c;       // 100 % = jen ořez, filtr se ani nepočítá
-  const c = filterPhoto(img, w, h, v);             // fotka upravená filtrem stylu
+  const zGpu = filtrGpu(img, w, h, v);             // null = grafická karta není k dispozici
+  const c = zGpu || filterPhoto(img, w, h, v);     // fotka upravená filtrem stylu
   if (mix > 0) {
     const o = c.getContext('2d');
     o.globalAlpha = mix;                         // průhlednost dalšího kreslení (0 = neviditelné, 1 = plné)
-    o.drawImage(cover(img, w, h, v).c, 0, 0);       // původní fotka přes filtr → barvy se smíchají
+    o.drawImage(zGpu ? v.orez.c : cover(img, w, h, v).c, 0, 0);   // původní fotka přes filtr → barvy se smíchají
     o.globalAlpha = 1;                           // vrátit zpět, ať to neovlivní nic dalšího
   }
   return c;
