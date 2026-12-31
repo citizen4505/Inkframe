@@ -150,7 +150,7 @@ Do galerie se ukládá od Androidu 10. Na Androidu 8 a 9 by bylo potřeba zvlá�
 
 ## 7. Vydání APK ke stažení na GitHubu
 
-GitHub aplikaci přeloží na svém počítači, podepíše tvým klíčem a založí **koncept vydání** s hotovým APK.
+GitHub aplikaci přeloží na svém počítači, podepíše tvým klíčem a hotové APK přiloží ke **konceptu vydání**.
 Dokud koncept sám nezveřejníš, ostatní ho nevidí. Co se přesně děje, popisují komentáře v `.github/workflows/vydani.yml`.
 
 ### Proč na klíči tolik záleží
@@ -198,8 +198,10 @@ Dělej to na počítači, ze kterého sis aplikaci do telefonu nahrál.
 ### Pokaždé: vydat verzi
 
 1. V `android/app/build.gradle` zvyš `versionCode` (celé číslo, podle něj Android pozná novější verzi) i `versionName`
-   (text pro lidi) a změnu nahraj do větve main. U prvního vydání nech `1` a `1.0`.
+   (text pro lidi) a změnu nahraj do větve main. U prvního vydání nech `1` a `1.0.0`.
 2. Na GitHubu: **Actions → Vydání APK → Run workflow**, větev main. Trvá to asi dvě minuty.
+   APK se přiloží ke konceptu se značkou `v` + `versionName`, tedy `v1.0.0`. Tvůj název a popis zůstanou.
+   Když takový koncept není, založí se nový.
 3. V **Releases** otevři koncept. V telefonu, kde jsi na GitHubu přihlášený, stáhni `InkFrame-….apk` a otevři ho.
    Android se poprvé zeptá, jestli smí prohlížeč instalovat aplikace.
 4. Zkontroluj, že tam máš svoje komiksy a že jde uložit obrázek i PDF. Pak v konceptu klikni na **Edit → Publish release**.

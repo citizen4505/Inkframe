@@ -50,14 +50,18 @@ jobs:
           VERZE=$(sed -n 's/^ *versionName "\(.*\)"$/\1/p' android/app/build.gradle)
           echo "Verze: $VERZE"
 
-          # gh release view skončí úspěchem, jen když vydání s touto značkou existuje (i jako koncept)
-          if gh release view "v$VERZE" > /dev/null 2>&1; then
-            echo "::error::Vydání v$VERZE už existuje. Zvyš versionCode i versionName, nebo smaž jeho koncept."
+          # Existuje už vydání s touto značkou? true = koncept, false = zveřejněné.
+          # Když žádné není, gh skončí chybou a příkaz za || (nebo) dosadí "neni".
+          KONCEPT=$(gh release view "v$VERZE" --json isDraft --jq .isDraft 2> /dev/null || echo neni)
+          echo "Koncept: $KONCEPT"
+          if [ "$KONCEPT" = false ]; then
+            echo "::error::Verze $VERZE už je zveřejněná. Zvyš versionCode i versionName v build.gradle."
             exit 1                           # cokoli jiného než 0 znamená chybu, jako return v main()
           fi
 
           # Každý krok běží ve vlastním shellu. Co se zapíše do $GITHUB_ENV, uvidí i další kroky.
           echo "VERZE=$VERZE" >> "$GITHUB_ENV"
+          echo "KONCEPT=$KONCEPT" >> "$GITHUB_ENV"
 
       - name: Zkopírovat editor do projektu
         run: |
@@ -93,15 +97,16 @@ jobs:
           # Bez platného podpisu skončí apksigner chybou. Vypsaný otisk SHA-256 musí být u každé verze stejný.
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "InkFrame-$VERZE.apk"
 
-      # --draft = koncept: vidíš ho jen ty. Stáhneš APK, vyzkoušíš a teprve pak klikneš na Publish release.
-      # Značka (tag) v1.0 se v Gitu vytvoří až při zveřejnění, na commitu z --target.
+      # Koncept vidíš jen ty. Stáhneš APK, vyzkoušíš a teprve pak klikneš na Publish release.
+      # Značka (tag) v Gitu vznikne až při zveřejnění, na commitu z --target, tedy na tom, ze kterého je APK.
       # Zpětné lomítko na konci řádku znamená, že příkaz pokračuje na dalším.
-      - name: Založit koncept vydání
+      - name: Přiložit APK ke konceptu vydání
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERZE" "InkFrame-$VERZE.apk" \
-            --draft \
-            --target "$GITHUB_SHA" \
-            --title "InkFrame $VERZE" \
-            --notes "Stáhni soubor InkFrame-$VERZE.apk a otevři ho v telefonu s Androidem 8.0 nebo novějším."
+          if [ "$KONCEPT" = neni ]; then
+            gh release create "v$VERZE" --draft --title "InkFrame $VERZE" --notes "Popis doplň tady."
+          fi
+          # Název ani popis konceptu se nemění. --clobber = přepsat APK, které tu zůstalo z minulého pokusu.
+          gh release edit "v$VERZE" --target "$GITHUB_SHA"
+          gh release upload "v$VERZE" "InkFrame-$VERZE.apk" --clobber
