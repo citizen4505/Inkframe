@@ -28,12 +28,12 @@ Soubor: `komiks_editor.html`
   - Doplněno: volné přiblížení a posun celé stránky (dva prsty mimo vybranou fotku, tlačítka − a +, ruka ✋). Vyzkoušeno na telefonu.
   - Hotovo, když: na telefonu jde komiks upravit přímo v náhledu.
 
-- [ ] **5. Projekty s více stránkami** (navazuje na úkol 2)
+- [x] **5. Projekty s více stránkami** (navazuje na úkol 2)
   - Seznam rozdělaných komiksů.
   - Přidání, smazání a řazení stránek.
   - Krok zpět a vpřed.
   - Export celého sešitu do PDF.
-  - Stav: naprogramováno a vyzkoušeno v prohlížeči. Na telefonu zbývá vyzkoušet hlavně Uložit PDF a Sdílet PDF.
+  - Stav: všechno je hotové a vyzkoušené na telefonu.
   - Krok zpět platí do zavření aplikace nebo do otevření jiného komiksu.
   - Hotovo, když: jde vytvořit, znovu otevřít a vyexportovat komiks s více stránkami.
 
