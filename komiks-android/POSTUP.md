@@ -6,6 +6,7 @@ Návod vede od stažení projektu z GitHubu po běžící aplikaci na tvém tele
 
 ```
 Inkframe/
+├── .github/workflows/vydani.yml ← překlad APK na GitHubu (část 7)
 ├── komiks_editor.html          ← editor; upravuj JEN tenhle soubor
 └── komiks-android/
     ├── POSTUP.md               ← tento návod
@@ -146,3 +147,77 @@ Do galerie se ukládá od Androidu 10. Na Androidu 8 a 9 by bylo potřeba zvlá�
   verzi s dočasným ID `cz.docasne.komikseditor`, platí to i pro ni: zůstane v telefonu vedle nové
   (můžeš ji odinstalovat) a komiks rozdělaný v ní se do InkFrame nepřenese.
 - Komiks rozdělaný v prohlížeči na počítači se v aplikaci neobjeví, každá má vlastní úložiště.
+
+## 7. Vydání APK ke stažení na GitHubu
+
+GitHub aplikaci přeloží na svém počítači, podepíše tvým klíčem a založí **koncept vydání** s hotovým APK.
+Dokud koncept sám nezveřejníš, ostatní ho nevidí. Co se přesně děje, popisují komentáře v `.github/workflows/vydani.yml`.
+
+### Proč na klíči tolik záleží
+
+Každé APK je podepsané a Android přijme aktualizaci, jen když má **stejný podpis** jako nainstalovaná verze.
+S jiným podpisem ji odmítne a zbývá jen odinstalování, které **smaže všechny komiksy uložené v aplikaci**.
+
+Android Studio při každém Run podepisuje klíčem `~/.android/debug.keystore`, který si samo vytvořilo.
+Pro vydání proto použijeme tentýž klíč: APK z GitHubu se nainstaluje přes verzi z Android Studia, komiksy zůstanou
+a obě verze půjde střídat. Pro vlastní telefon to stačí. Google Play by takový klíč nepřijal.
+
+### Jednou: uložit klíč na GitHub
+
+Dělej to na počítači, ze kterého sis aplikaci do telefonu nahrál.
+
+1. Zkopíruj klíč stranou a podívej se na něj (`keytool` je součástí Android Studia, cestu uprav podle sebe):
+
+   ```bash
+   mkdir -p ~/inkframe-klic                                          # -p = nevadí, když složka už existuje
+   cp ~/.android/debug.keystore ~/inkframe-klic/inkframe.keystore
+   ~/android-studio/jbr/bin/keytool -list -v -storepass android -keystore ~/inkframe-klic/inkframe.keystore
+   ```
+
+   Ve výpisu najdi `Alias name` (má být `androiddebugkey`), platnost `Valid from … until` a otisk `SHA256`.
+2. **Zazálohuj soubor `inkframe.keystore`** mimo počítač, třeba na flash disk nebo do správce hesel.
+   Bez něj už žádnou aktualizaci nevydáš. Nikam ho neposílej: heslo `android` je všeobecně známé, chrání tě jen to,
+   že nikdo nemá soubor.
+3. Převeď klíč na text. Secret je textové pole, soubor do něj vložit nejde:
+
+   ```bash
+   base64 -w0 ~/inkframe-klic/inkframe.keystore; echo                # -w0 = všechno na jeden řádek
+   ```
+
+4. Na GitHubu otevři <https://github.com/citizen4505/Inkframe/settings/secrets/actions> a tlačítkem
+   **New repository secret** postupně přidej:
+
+   | Name | Secret |
+   |---|---|
+   | `PODPIS_KLIC` | dlouhý text z kroku 3 |
+   | `PODPIS_HESLO` | `android` |
+   | `PODPIS_ALIAS` | `androiddebugkey` |
+
+   Uložený secret už GitHub nikomu neukáže, ani tobě. Jde jen přepsat nebo smazat.
+
+### Pokaždé: vydat verzi
+
+1. V `android/app/build.gradle` zvyš `versionCode` (celé číslo, podle něj Android pozná novější verzi) i `versionName`
+   (text pro lidi) a změnu nahraj do větve main. U prvního vydání nech `1` a `1.0`.
+2. Na GitHubu: **Actions → Vydání APK → Run workflow**, větev main. Trvá to asi dvě minuty.
+3. V **Releases** otevři koncept. V telefonu, kde jsi na GitHubu přihlášený, stáhni `InkFrame-….apk` a otevři ho.
+   Android se poprvé zeptá, jestli smí prohlížeč instalovat aplikace.
+4. Zkontroluj, že tam máš svoje komiksy a že jde uložit obrázek i PDF. Pak v konceptu klikni na **Edit → Publish release**.
+
+Po zveřejnění soubor stáhne každý, kdo vidí repozitář: u veřejného kdokoli, u soukromého jen ty a lidé, které přizveš.
+
+### Aby ses nepřipravil o komiksy
+
+- Před první instalací z GitHubu si komiksy pro jistotu ulož jako PDF. Je to jen záloha k prohlížení,
+  zpátky do editoru se PDF načíst nedá.
+- Když telefon aktualizaci odmítne (třeba kvůli konfliktu s nainstalovanou verzí), **aplikaci neodinstalovávej**.
+  Odmítnutí nic nemaže. Porovnej otisk SHA-256 z kroku „Zkontrolovat podpis“ v Actions s tím z `keytool`.
+- Stejně tak odmítni, kdyby odinstalování nabídlo Android Studio. Stane se to, když je `versionCode` v projektu
+  nižší než v telefonu (pomůže `git pull`), nebo když nesedí podpis.
+
+### Na co se připravit v roce 2027
+
+Google zavádí ověřování vývojářů a na rok 2027 ohlásil celosvětové rozšíření. Instalace přes Android Studio (adb) se nezmění.
+Pro stažené APK od neověřeného vývojáře bude potřeba v telefonu jednou projít „advanced flow“, které má jednodenní čekání.
+Druhá možnost je bezplatný účet s omezenou distribucí až pro 50 zařízení.
+Podrobnosti: <https://developer.android.com/developer-verification/guides/faq>
