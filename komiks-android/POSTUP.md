@@ -96,7 +96,7 @@ Když Android Studio nabídne povýšení AGP nebo Gradle, odmítni ho. Verze js
 |---|---|
 | `app/src/main/AndroidManifest.xml` | Popis aplikace pro systém: obrazovky, ikona, oprávnění |
 | `app/src/main/java/…/MainActivity.kt` | Kód hlavní obrazovky |
-| `app/src/main/java/…/ObrazekPlugin.kt` | Ukládání do galerie a sdílení |
+| `app/src/main/java/…/ObrazekPlugin.kt` | Ukládání do galerie, ukládání PDF a sdílení |
 | `app/build.gradle` | Jak aplikaci přeložit, její ID a číslo verze |
 | `variables.gradle` | Verze Androidu a knihoven |
 | `app/src/main/res/` | Ikony, texty, barvy |
@@ -131,6 +131,14 @@ a Android Gradle Plugin 9 je překládá sám, bez dalšího nastavení. Pár v�
 
 **Sdílet** jde stejně, jen se PNG zapíše do dočasné složky aplikace a systém dostane `Intent` s adresou souboru.
 Do galerie se ukládá od Androidu 10. Na Androidu 8 a 9 by bylo potřeba zvláštní oprávnění, proto je tam jen Sdílet.
+
+### Cesta komiksu do PDF
+
+1. Klepneš na **Uložit PDF**. Funkce `vyrobPdf` postupně načte každou stránku, nakreslí ji a převede na JPEG.
+2. `slozPdf` z obrázků poskládá PDF bez knihovny. Komentáře u ní vysvětlují, z čeho se PDF skládá.
+3. `posliPdf` pošle PDF do Kotlinu po kouscích o velikosti 1 MB a `ObrazekPlugin.castPdf` je připisuje do dočasného souboru.
+   Celý sešit v jediném textu by mohl telefonu dojít na paměť.
+4. `ulozitPdf` hotový soubor zkopíruje do Stažené soubory/InkFrame (od Androidu 10), `sdiletPdf` ho nabídne jiné aplikaci.
 
 ## 6. Co ještě není hotové
 
